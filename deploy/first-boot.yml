@@ -1,0 +1,31 @@
+---
+- name: Verify the dedicated Stories reader before deployment
+  hosts: stories_reader
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Confirm hardware, provisioning and effective SSH policy
+      ansible.builtin.raw: |
+        set -eu
+        test "$(hostname -s)" = gutenberg
+        test "$(id -un)" = publisher
+        test "$(uname -m)" = armv6l
+        test "$(dpkg --print-architecture)" = armhf
+        test "$(findmnt -rn -o SOURCE /)" = /dev/mmcblk0p2
+        test "$(findmnt -rn -o SOURCE /boot/firmware)" = /dev/mmcblk0p1
+        systemctl is-active --quiet ssh
+        cloud-init status --wait
+        policy=$(sudo -n /usr/sbin/sshd -T)
+        for setting in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'authenticationmethods publickey' 'allowusers publisher'; do
+          printf '%s\n' "$policy" | grep -Fxq "$setting" || { echo "Missing SSH setting: $setting"; exit 1; }
+        done
+        test "$(df -Pk / | awk 'END {print $2}')" -gt 4000000
+        tr -d '\000' </proc/device-tree/model
+        echo
+        df -h --output=size,avail /
+      changed_when: false
+      check_mode: false
+      register: reader_verification
+    - name: Display board model and root filesystem capacity
+      ansible.builtin.debug:
+        var: reader_verification.stdout_lines

@@ -1,0 +1,761 @@
+<script>
+  import { AppShell } from "@tendstead/ui";
+  import Notes from "./Notes.svelte";
+  import { prose, details } from "../reader.js";
+  import { languages, complete } from "../editions.js";
+  import { onMount, tick } from "svelte";
+  let picker = $state(),
+    editor = $state(),
+    selected = $state([]);
+  function chooseLanguages() {
+    selected = [lang];
+    picker.showModal();
+  }
+  async function format(marker) {
+    let start = editor.selectionStart,
+      end = editor.selectionEnd;
+    const v = story.versions[lang];
+    const heading = marker === "## ";
+    if (heading) start = v.body.slice(0, start).lastIndexOf("\n") + 1;
+    const content =
+      v.body.slice(start, end) || (heading ? "Chapter title" : "text");
+    v.body =
+      v.body.slice(0, start) +
+      marker +
+      content +
+      (heading ? "" : marker) +
+      v.body.slice(end);
+    change();
+    await tick();
+    editor.focus();
+    editor.setSelectionRange(
+      start + marker.length,
+      start + marker.length + content.length,
+    );
+  }
+  let stories = $state([]),
+    story = $state(null),
+    lang = $state("en"),
+    page = $state("Library");
+  let history = $state([]),
+    query = $state(""),
+    status = $state(""),
+    busy = $state(false);
+  let dirty = $state(false),
+    dark = $state(false),
+    timer,
+    pending;
+  const destinations = ["Library", "Editions"].map((label) => ({
+    label,
+    id: label,
+    href: "/" + label.toLowerCase(),
+  }));
+  const title = (s) =>
+    s.versions[lang].title ||
+    s.versions.en.title ||
+    s.versions.de.title ||
+    "Untitled";
+  const words = (t) => t.trim().split(/\s+/).filter(Boolean).length;
+  const date = (t) => new Date(t).toLocaleString();
+  const blank = () => ({
+    id: crypto.randomUUID(),
+    rev: 0,
+    versions: { en: { title: "", body: "" }, de: { title: "", body: "" } },
+  });
+  async function api(path = "/api", data) {
+    const r = await fetch(
+      path,
+      data
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          }
+        : {},
+    );
+    if (r.status === 423)
+      throw Error(
+        "Finish any active transfer and withdraw the edition from its destination before removing it.",
+      );
+    if (r.status === 502)
+      throw Error(
+        "Transfer not confirmed. Reopen this edition to retry or withdraw it.",
+      );
+    if (r.status === 409 && (path === "/publish" || path === "/unpublish"))
+      throw Error(
+        "Edition changed. Reopen it from Editions before continuing.",
+      );
+    if (!r.ok)
+      throw Error(
+        r.status === 409
+          ? "Changed elsewhere. Save as a copy to keep your edits."
+          : "Request failed. Retry before leaving.",
+      );
+    return r.json();
+  }
+  function change() {
+    dirty = true;
+    status = "Unsaved";
+    clearTimeout(timer);
+    timer = setTimeout(() => save().catch(() => {}), 800);
+  }
+  async function save() {
+    clearTimeout(timer);
+    if (pending) await pending;
+    if (!dirty) return;
+    dirty = false;
+    status = "Saving…";
+    pending = api("/api", story)
+      .then((rev) => {
+        story.rev = rev;
+        status = dirty ? "Unsaved" : "Saved";
+      })
+      .catch((e) => {
+        dirty = true;
+        status = e.message;
+        throw e;
+      })
+      .finally(() => (pending = null));
+    await pending;
+  }
+  async function action(fn) {
+    if (busy) return;
+    busy = true;
+    try {
+      await save();
+      await fn();
+    } catch (e) {
+      status = e.message;
+    } finally {
+      busy = false;
+    }
+  }
+  function library(label = "Library") {
+    return action(async () => {
+      stories = await api(label === "Library" ? "/api" : "/editions");
+      story = null;
+      page = label;
+      status = "";
+    });
+  }
+  onMount(() => {
+    library();
+  });
+  function init(versions) {
+    for (const l of languages) versions[l].meta ??= {};
+    return versions;
+  }
+  function open(s) {
+    story = $state.snapshot(s);
+    init(story.versions);
+    lang =
+      s.versions.en.title || s.versions.en.body
+        ? "en"
+        : s.versions.de.title || s.versions.de.body
+          ? "de"
+          : lang;
+    page = "Write";
+    status = s.rev ? "Saved" : "New draft";
+  }
+  let publishDialog = $state(),
+    removing = $state(false);
+  function transfer() {
+    publishDialog.close();
+    action(async () => {
+      const { id, rev, hash, target, sent } = story;
+      status = "Transferring…";
+      const result = await api(removing ? "/unpublish" : "/publish", {
+        id,
+        rev,
+        hash,
+        target,
+        sent,
+      });
+      story.sent = result.sent;
+      status =
+        target === "local"
+          ? removing
+            ? "Test copy removed"
+            : "Local test verified"
+          : removing
+            ? "Removed from reader"
+            : "Reader updated";
+    });
+  }
+  function edition(withdraw = false) {
+    action(async () => {
+      await api(withdraw ? "/withdraw" : "/edition", {
+        id: story.id,
+        rev: story.rev,
+        selected,
+      });
+      story.edition = withdraw ? null : story.rev;
+      status = withdraw ? "Edition removed" : "Edition saved locally";
+    });
+  }
+  function exportText() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob(
+        [story.versions[lang].title + "\n\n" + story.versions[lang].body],
+        { type: "text/plain" },
+      ),
+    );
+    a.download = "story-" + lang + ".txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+</script>
+
+<svelte:window
+  onbeforeunload={(e) => {
+    if (dirty || status === "Saving…") {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  }}
+/>
+<div data-theme={dark ? "dark" : "light"}>
+  <AppShell
+    brand="Tendstead"
+    appLabel="Stories"
+    pageTitle={page}
+    pathname={page === "Editions" ? "/editions" : "/library"}
+    {destinations}
+    mobilePrimaryIds={["Library", "Editions"]}
+    onNavigate={(e, d) => {
+      e.preventDefault();
+      library(d.label);
+    }}
+    primaryAction={{
+      id: "new",
+      label: "New story",
+      onclick: () => action(() => open(blank())),
+    }}
+  >
+    {#snippet pageActions()}
+      <button onclick={() => (dark = !dark)}>{dark ? "Light" : "Dark"}</button>
+    {/snippet}
+    <section>
+      <div class="tools">
+        {#each languages.filter((l) => page !== "Read" || complete(story.versions, l)) as l}
+          <button aria-pressed={lang === l} onclick={() => (lang = l)}>
+            {l.toUpperCase()}
+          </button>
+        {/each}
+        <small role="status">{status}</small>
+        {#if dirty}<button onclick={() => action(() => {})}>Retry save</button>
+          {#if status.includes("elsewhere")}<button
+              onclick={() => {
+                story.id = crypto.randomUUID();
+                story.rev = 0;
+                story.edition = null;
+                change();
+              }}
+            >
+              Save as copy
+            </button>{/if}
+        {/if}
+      </div>
+      {#if !story}
+        <p>
+          {page === "Library"
+            ? "Private drafts and translations"
+            : "Open an edition to publish or withdraw it. Draft edits stay private."}
+        </p>
+        <input
+          type="search"
+          placeholder="Search stories"
+          aria-label="Search stories"
+          bind:value={query}
+        />
+        {#each stories.filter((s) => (page === "Library" || s.edition) && Object.values(s.versions).some( (v) => (v.title + " " + v.body)
+                  .toLowerCase()
+                  .includes(query.toLowerCase()) )) as s}
+          <button
+            class="row"
+            onclick={() =>
+              action(async () => {
+                if (page === "Library") open(s);
+                else {
+                  open(s);
+                  page = "Read";
+                }
+              })}
+          >
+            <strong>{title(s)}</strong>
+            <small>
+              {date(s.saved)} · {s.edition ? "Edition " + s.edition : "Draft"}
+            </small>
+          </button>
+        {:else}<h2>
+            {query
+              ? "No matches"
+              : page === "Library"
+                ? "Start your first story"
+                : "No editions yet"}
+          </h2>
+          <p>
+            {query
+              ? "Try another title or phrase."
+              : page === "Library"
+                ? "Choose New story to start writing."
+                : "Save an edition from the editor to see it here."}
+          </p>{/each}
+      {:else}
+        {@const v = story.versions[lang]}
+        <div class="tools">
+          {#if page === "Write"}
+            <button onclick={() => action(() => (page = "Preview"))}>
+              Preview
+            </button>
+            <button
+              onclick={() =>
+                action(async () => {
+                  history = await api("/api/" + story.id);
+                  page = "History";
+                })}
+            >
+              History
+            </button>
+            <button
+              disabled={!v.title.trim() || !v.body.trim() || busy}
+              onclick={chooseLanguages}
+            >
+              {story.edition ? "Update edition" : "Save edition"}
+            </button>
+            {#if story.edition}<button onclick={() => edition(true)}>
+                Remove edition
+              </button>{/if}
+          {:else}
+            <button
+              onclick={() =>
+                page === "Read" ? library("Editions") : (page = "Write")}
+            >
+              Back
+            </button>
+            {#if page !== "History"}<button onclick={() => window.print()}>
+                Print / PDF
+              </button>{/if}
+          {/if}
+          {#if page === "Read"}<a href={"/edition/" + story.id} download>
+              Download HTML
+            </a>{/if}
+          <button onclick={exportText}>Export text</button>
+          <small>{words(v.body)} words</small>
+        </div>
+        {#if page === "Read"}
+          {@const local = story.target === "local"}
+          {@const langs = languages
+            .filter((l) => complete(story.versions, l))
+            .join(" · ")
+            .toUpperCase()}
+          <aside class="publish">
+            <strong>
+              {local
+                ? "Local publishing test"
+                : story.target === "off"
+                  ? "Publishing disabled"
+                  : "Reader"}
+            </strong>
+            <p>
+              Revision {story.rev} · {langs} · {story.sent === story.hash
+                ? "Transfer verified"
+                : story.sent === "unconfirmed"
+                  ? "Transfer not confirmed"
+                  : story.sent
+                    ? "Earlier edition sent"
+                    : "Not sent"}
+            </p>
+            {#if local}<p>
+                Writes a private test copy on this computer. No upload or shared
+                link.
+              </p>
+            {:else if story.target !== "off"}<p>{story.target}</p>{/if}
+            {#if story.target !== "off"}
+              <div class="tools">
+                <button
+                  class="send"
+                  disabled={busy}
+                  onclick={() => {
+                    removing = false;
+                    publishDialog.showModal();
+                  }}
+                >
+                  {local ? "Test publish" : "Publish to reader"}
+                </button>
+                {#if story.sent}
+                  <button
+                    disabled={busy}
+                    onclick={() => {
+                      removing = true;
+                      publishDialog.showModal();
+                    }}
+                  >
+                    {local ? "Remove test copy" : "Withdraw from reader"}
+                  </button>
+                  {#if !local}<a
+                      href={story.target + "/" + story.id + "/index.html"}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open reader
+                    </a>{/if}
+                {/if}
+              </div>
+            {/if}
+            <dialog bind:this={publishDialog} aria-label="Confirm transfer">
+              <h2>
+                {removing
+                  ? "Withdraw edition?"
+                  : local
+                    ? "Test this edition?"
+                    : "Publish this edition?"}
+              </h2>
+              <p>{title(story)} · {langs} · Revision {story.rev}</p>
+              <p>{local ? "Local test folder only." : story.target}</p>
+              <p>
+                {removing
+                  ? "The destination copy will be removed. Your draft and edition stay here."
+                  : local
+                    ? "This replaces any existing test copy."
+                    : "All readers with access to this site can read the selected translations. This replaces any previous version."}
+              </p>
+              <div class="tools">
+                <button onclick={() => publishDialog.close()}>
+                  Cancel
+                </button><button class="confirm" onclick={transfer}>
+                  {removing ? "Confirm withdrawal" : "Confirm transfer"}
+                </button>
+              </div>
+            </dialog>
+          </aside>
+        {/if}
+        {#if page === "Write"}
+          <dialog bind:this={picker} aria-label="Edition languages">
+            <h2>Include in this edition</h2>
+            <p>
+              Only checked languages will appear in the reader and HTML
+              download. Both drafts stay in your library.
+            </p>
+            {#each languages as code}
+              <label>
+                <input
+                  type="checkbox"
+                  value={code}
+                  bind:group={selected}
+                  disabled={!complete(story.versions, code)}
+                />
+                {code === "en" ? "English" : "German"} · {story.versions[code]
+                  .title || "Untitled"}
+                {complete(story.versions, code) ? "" : " (incomplete)"}
+              </label>
+            {/each}
+            <div class="tools">
+              <button onclick={() => picker.close()}>Cancel</button>
+              <button
+                class="confirm"
+                disabled={!selected.length || busy}
+                onclick={() => {
+                  picker.close();
+                  edition();
+                }}
+              >
+                Confirm edition
+              </button>
+            </div>
+          </dialog>
+          <input
+            class="title"
+            placeholder="Title"
+            aria-label="Title"
+            disabled={busy}
+            bind:value={v.title}
+            oninput={change}
+          />
+          <details class="metadata">
+            <summary>Story details · ratings, tags and synopsis</summary>
+            <div class="grid">
+              {#each ["author", "genre", "tags", "summary"] as key}
+                <label>
+                  {key === "summary"
+                    ? "Synopsis"
+                    : key === "tags"
+                      ? "Tags, comma separated"
+                      : key === "author"
+                        ? "Author"
+                        : "Genre"}
+                  <input
+                    disabled={busy}
+                    maxlength="5000"
+                    bind:value={v.meta[key]}
+                    oninput={change}
+                  />
+                </label>
+              {/each}
+              {#each ["spice", "kink"] as key}
+                <label>
+                  {key === "spice" ? "🔥 Spice" : "💎 Kink"}
+                  <select
+                    disabled={busy}
+                    bind:value={v.meta[key]}
+                    onchange={change}
+                  >
+                    <option value="">Unrated</option>
+                    {#each [0, 1, 2, 3, 4, 5] as n}<option value={n}>
+                        {n} / 5
+                      </option>{/each}
+                  </select>
+                </label>
+              {/each}
+            </div>
+          </details>
+          <div class="tools formats">
+            <button disabled={busy} onclick={() => format("## ")}>
+              Chapter
+            </button>
+            <button disabled={busy} onclick={() => format("**")}>
+              <b>Bold</b>
+            </button>
+            <button disabled={busy} onclick={() => format("*")}>
+              <i>Italic</i>
+            </button>
+            <button disabled={busy} onclick={() => format("++")}>
+              <u>Underline</u>
+            </button>
+            <button disabled={busy} onclick={() => format("==")}>
+              Highlight
+            </button>
+            <button disabled={busy} onclick={() => format("::")}>
+              Spicy passage
+            </button>
+            <Notes {v} {editor} {change} disabled={busy} />
+            <small>
+              {Math.max(1, Math.ceil(words(v.body) / 220))} min read
+            </small>
+          </div>
+          <textarea
+            bind:this={editor}
+            aria-label="Story"
+            {lang}
+            disabled={busy}
+            placeholder="Start writing…"
+            bind:value={v.body}
+            oninput={change}></textarea>
+        {:else if page === "History"}
+          {#each history as r}
+            <details>
+              <summary>Revision {r.rev} · {date(r.saved)} · {title(r)}</summary>
+              <article>{r.versions[lang].body}</article>
+              <button
+                onclick={() => {
+                  story.versions = init($state.snapshot(r.versions));
+                  page = "Write";
+                  change();
+                }}
+              >
+                Restore both languages as new revision
+              </button>
+            </details>
+          {:else}<p>No saved revisions</p>{/each}
+        {:else}
+          <article class="reading" {lang}>
+            {@html details(v)}
+            <div class="prose">
+              {@html prose(v.body || "No text in this language yet.")}
+            </div>
+          </article>
+        {/if}
+      {/if}
+    </section>
+  </AppShell>
+</div>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 14px;
+    margin: 14px 0;
+  }
+  .grid select {
+    background: var(--ts-surface);
+    color: inherit;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--ts-border);
+    margin-left: 10px;
+  }
+  .metadata summary {
+    color: var(--ts-primary);
+  }
+  article.reading {
+    white-space: normal;
+  }
+  .publish {
+    padding: 18px;
+    border: 1px solid var(--ts-border);
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+    background: var(--ts-surface-subtle);
+  }
+  .publish p {
+    margin: 6px 0;
+    font-size: 0.95rem;
+  }
+  .publish .tools {
+    margin: 14px 0 0;
+  }
+  .publish .send {
+    background: var(--ts-primary);
+    color: var(--ts-on-primary);
+  }
+  @media print {
+    .publish {
+      display: none;
+    }
+  }
+  dialog {
+    width: min(440px, 92vw);
+    border: 1px solid var(--ts-border);
+    border-radius: 18px;
+    padding: 24px;
+    color: var(--ts-text);
+    background: var(--ts-surface);
+    overflow-wrap: anywhere;
+  }
+  dialog::backdrop {
+    background: #19171d80;
+  }
+  dialog label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  dialog input {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    accent-color: var(--ts-primary);
+  }
+  dialog .tools {
+    justify-content: end;
+    margin: 20px 0 0;
+  }
+  dialog .confirm {
+    background: var(--ts-primary);
+    color: var(--ts-on-primary);
+  }
+  .formats {
+    margin: 14px 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--ts-border);
+  }
+  .prose :global(h2) {
+    font-size: 1.35em;
+    line-height: 1.25;
+    margin: 1.5em 0 0;
+    break-after: avoid;
+  }
+
+  section {
+    max-width: 820px;
+    margin: auto;
+    padding: 8px 0 64px;
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  button,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+    background: var(--ts-surface);
+    border: 1px solid var(--ts-border);
+    border-radius: 12px;
+    padding: 10px 15px;
+  }
+  button:hover,
+  button[aria-pressed="true"] {
+    background: var(--ts-selection);
+    color: var(--ts-on-selection);
+  }
+  button:disabled {
+    opacity: 0.55;
+  }
+  input,
+  textarea,
+  .row {
+    width: 100%;
+    display: block;
+  }
+  .row {
+    text-align: left;
+    margin: 12px 0;
+    padding: 20px;
+    overflow-wrap: anywhere;
+  }
+  .row strong {
+    display: block;
+    font:
+      bold 1.4rem Georgia,
+      serif;
+  }
+  small,
+  p {
+    color: var(--ts-muted);
+  }
+  .title,
+  textarea,
+  article {
+    font:
+      1.28rem/1.8 Georgia,
+      serif;
+    border: 0;
+    padding: 8px;
+    overflow-wrap: anywhere;
+  }
+  .title {
+    font:
+      bold clamp(2rem, 5vw, 3rem)/1.2 Georgia,
+      serif;
+  }
+  article {
+    white-space: pre-wrap;
+    max-width: 65ch;
+    margin: auto;
+  }
+  textarea {
+    min-height: 55dvh;
+    resize: vertical;
+  }
+  details {
+    padding: 16px;
+    border-bottom: 1px solid var(--ts-border);
+  }
+  summary {
+    cursor: pointer;
+  }
+  @media print {
+    :global(body *) {
+      visibility: hidden;
+    }
+    article,
+    article :global(*) {
+      visibility: visible;
+      color: black;
+    }
+    article {
+      position: absolute;
+      inset: 0;
+      background: white;
+      font-size: 12pt;
+    }
+  }
+</style>

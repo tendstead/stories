@@ -1,0 +1,23 @@
+Gutenberg · First boot on Raspberry Pi 1
+
+1. Insert the new 64 GB microSD in a reader. If using a full-size adapter,
+   slide its lock tab toward the contacts.
+2. Open Raspberry Pi Imager. Choose Raspberry Pi 1 and Use custom.
+   Select gutenberg.img.gz directly. No extraction or pre-formatting is needed.
+3. Double-check the target card. Writing erases the entire selected device.
+   Skip OS customisation so the built-in settings stay in place.
+   Write and allow verification to finish. Cancel any OS prompts to format.
+4. After verification, safely eject. Fit the card in a full-size SD adapter.
+   Insert it in the powered-off Pi, connect trusted wired Ethernet, then power.
+   Leave it uninterrupted for the first boot and filesystem expansion.
+5. Look for gutenberg in the router's device list. On the original Linux PC
+   use ssh publisher@gutenberg.local or substitute the address from the router.
+   Confirm the host fingerprint on a trusted console before accepting it.
+
+Only the corresponding desktop SSH key can sign in. The publisher account
+has administrative sudo access. Keep the image private. No story files,
+private SSH keys, website credentials or public web server are included.
+Leave Internet port forwarding off.
+
+If verification fails, stop and retain the error. A file appearing to copy
+successfully does not prove that the card retained the image.

@@ -1,0 +1,394 @@
+import { destination } from "./publish.js";
+import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { app } from "./server.js";
+
+test("drafts, translations, version conflicts and isolated snapshots", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stories-publish-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const server = app(":memory:", destination(dir, "local"));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  assert.equal(
+    (await fetch(url + "/api", { headers: { Origin: "https://example.org" } }))
+      .status,
+    403,
+  );
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+  });
+  t.after(() => browser.close());
+  const p = await browser.newPage();
+  p.setDefaultTimeout(3000);
+  p.on("pageerror", console.error);
+  const click = (name) =>
+    p
+      .getByText(name, { exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+  await p.goto(url);
+  await click("New story");
+  await click("Chapter");
+  await p.getByLabel("Story", { exact: true }).fill("## First\nText");
+  await p.locator("textarea").evaluate((el) => el.setSelectionRange(9, 13));
+  await click("Bold");
+  await click("Preview");
+  await p.locator("article strong").waitFor();
+  assert.equal(await p.locator("article h2").innerText(), "First");
+  await click("Back");
+  await p.getByLabel("Title", { exact: true }).fill("Orchard");
+  await p.getByLabel("Story", { exact: true }).fill("Original <img src=x>");
+  await click("DE");
+  await p.getByLabel("Title", { exact: true }).fill("Garten");
+  await p.getByLabel("Story", { exact: true }).fill("Ein Baum");
+  await click("Save edition");
+  assert.equal(
+    await p.getByRole("checkbox", { name: /English/ }).isChecked(),
+    false,
+  );
+  await p.getByRole("checkbox", { name: /English/ }).check();
+  await click("Confirm edition");
+  await p.getByText("Edition saved locally").waitFor();
+  const [old] = await (await fetch(url + "/api")).json();
+  assert.equal(old.versions.de.body, "Ein Baum");
+  await click("EN");
+  await p.getByLabel("Story", { exact: true }).fill("Unpublished");
+  await click("History");
+  await p.locator("summary").filter({ hasText: "Revision " }).first().waitFor();
+  assert.ok((await p.locator("summary").count()) >= 2);
+  assert.equal(
+    (
+      await fetch(url + "/api", {
+        method: "POST",
+        headers: { Origin: url, "Content-Type": "application/json" },
+        body: JSON.stringify(old),
+      })
+    ).status,
+    409,
+  );
+  await p.setViewportSize({ width: 375, height: 720 });
+  await click("Editions");
+  await click("Orchard");
+  await p.locator("article").waitFor();
+  assert.match(await p.locator("article").innerText(), /Original <img src=x>/);
+  assert.equal(await p.locator("article img").count(), 0);
+  assert.ok(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  );
+  const exported = await (await fetch(url + "/edition/" + old.id)).text();
+  assert.match(exported, /Original &lt;img/);
+  assert.match(exported, /Ein Baum/);
+  assert.ok(!exported.includes("Unpublished"));
+  const saved = join(dir, "rehearsal", old.id, "index.html");
+  await click("Test publish");
+  await click("Cancel");
+  assert.ok(!existsSync(saved));
+  await click("Test publish");
+  await click("Confirm transfer");
+  await p.getByText("Local test verified", { exact: true }).waitFor();
+  assert.equal(readFileSync(saved, "utf8"), exported);
+  const post = async (path, data) =>
+    fetch(url + path, {
+      method: "POST",
+      headers: { Origin: url, "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  const [edition] = await (await fetch(url + "/editions")).json();
+  assert.equal(
+    (await post("/publish", { ...edition, hash: "stale" })).status,
+    409,
+  );
+  const [draft] = await (await fetch(url + "/api")).json();
+  assert.equal((await post("/withdraw", draft)).status, 423);
+  await click("Remove test copy");
+  await click("Confirm withdrawal");
+  await p.getByText("Test copy removed", { exact: true }).waitFor();
+  assert.ok(!existsSync(saved));
+  await click("Library");
+  await click("Orchard");
+  assert.equal(
+    await p.getByLabel("Story", { exact: true }).inputValue(),
+    "Unpublished",
+  );
+  await click("Remove edition");
+  await p.getByText("Edition removed").waitFor();
+  assert.equal((await fetch(url + "/edition/" + old.id)).status, 404);
+  await click("History");
+  await p
+    .locator("summary")
+    .filter({ hasText: "Revision " + old.rev + " ·" })
+    .click();
+  await click("Restore both languages as new revision");
+  await p.getByText("Saved", { exact: true }).waitFor();
+  await p.reload();
+  await click("Orchard");
+  assert.equal(
+    await p.getByLabel("Story", { exact: true }).inputValue(),
+    "Original <img src=x>",
+  );
+});
+
+import { render } from "./reader.js";
+test("standalone reader escapes markup and omits incomplete translations", () => {
+  const html = render({
+    versions: {
+      en: { title: "</title>", body: "<script>bad()</script>" },
+      de: { title: "", body: "unfinished" },
+    },
+  });
+  assert.ok(!html.includes("<script>"));
+  assert.ok(!html.includes("unfinished"));
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test("excluded translations never leave the edition endpoints", async (t) => {
+  const server = app(":memory:");
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  const post = (path, data) =>
+    fetch(url + path, {
+      method: "POST",
+      headers: { Origin: url, "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  const id = crypto.randomUUID();
+  const versions = {
+    en: {
+      title: "Public",
+      body: "## Chapter one\n**Hello** *again* <script>bad()</script>",
+    },
+    de: { title: "SECRET", body: "UNFINISHED" },
+  };
+  assert.equal((await post("/api", { id, rev: 0, versions })).status, 200);
+  for (const selected of [undefined, [], ["fr"], ["en", "en"]]) {
+    assert.equal(
+      (await post("/edition", { id, rev: 1, selected })).status,
+      400,
+    );
+  }
+  assert.equal(
+    (await post("/edition", { id, rev: 1, selected: ["en"] })).status,
+    200,
+  );
+  for (const path of ["/editions", "/edition/" + id]) {
+    const text = await (await fetch(url + path)).text();
+    assert.doesNotMatch(text, /SECRET|UNFINISHED/);
+    assert.match(text, /Public/);
+    if (path != "/editions") {
+      assert.match(text, /<h2>Chapter one<\/h2>/);
+      assert.match(text, /<strong>Hello<\/strong> <em>again<\/em>/);
+      assert.doesNotMatch(text, /<script>|href="#de"/);
+    }
+  }
+  assert.match(await (await fetch(url + "/api")).text(), /UNFINISHED/);
+});
+
+test("pre-selection editions preserve their saved translations on upgrade", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "stories-migration-"));
+  const file = join(dir, "test.db");
+  const id = crypto.randomUUID();
+  const db = new DatabaseSync(file);
+  db.exec(
+    "CREATE TABLE revisions(id TEXT,rev INTEGER,data TEXT,saved INTEGER,PRIMARY KEY(id,rev)); CREATE TABLE editions(id TEXT PRIMARY KEY,rev INTEGER)",
+  );
+  const versions = {
+    en: { title: "One", body: "First text" },
+    de: { title: "Eins", body: "Erster Text" },
+  };
+  db.prepare("INSERT INTO revisions VALUES(?,1,?,0)").run(
+    id,
+    JSON.stringify({ id, versions }),
+  );
+  db.prepare("INSERT INTO editions VALUES(?,1)").run(id);
+  db.close();
+  const server = app(file);
+  t.after(async () => {
+    await new Promise((r) => server.close(r));
+    rmSync(dir, { recursive: true });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const result = await fetch(
+    "http://127.0.0.1:" + server.address().port + "/editions",
+  );
+  assert.deepEqual((await result.json())[0].versions, versions);
+});
+
+test("an interrupted publication can be withdrawn after losing its acknowledgement", async (t) => {
+  const id = crypto.randomUUID();
+  const publisher = {
+    target: "local",
+    async transfer(payload) {
+      if (payload.operation === "publish") throw Error("offline");
+      assert.deepEqual(payload, { operation: "withdraw", id });
+    },
+  };
+  const server = app(":memory:", publisher);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  const post = (path, input) =>
+    fetch(url + path, {
+      method: "POST",
+      headers: { Origin: url, "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  const current = async () =>
+    (await (await fetch(url + "/editions")).json())[0];
+  const versions = {
+    en: { title: "Example", body: "Sample" },
+    de: { title: "", body: "" },
+  };
+  assert.ok((await post("/api", { id, rev: 0, versions })).ok);
+  assert.ok((await post("/edition", { id, rev: 1, selected: ["en"] })).ok);
+  assert.equal((await post("/publish", await current())).status, 502);
+  assert.equal((await current()).sent, "unconfirmed");
+  assert.equal((await post("/withdraw", { id, rev: 1 })).status, 423);
+  assert.ok((await post("/unpublish", await current())).ok);
+  assert.equal((await current()).sent, null);
+});
+
+import { shelf } from "./shelf.js";
+import { createServer } from "node:http";
+import { settings } from "./access.js";
+async function listen(t, server) {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return "http://127.0.0.1:" + server.address().port;
+}
+test("private annotations, explicit selection and a separate published shelf", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "shelf-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  let received;
+  const model = await listen(
+    t,
+    createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      received = { path: req.url, ...JSON.parse(body) };
+      res.end(
+        JSON.stringify({ choices: [{ message: { content: "lantern" } }] }),
+      );
+    }),
+  );
+  const url = await listen(
+    t,
+    app(
+      ":memory:",
+      destination(dir, "local"),
+      {},
+      { AI_PROVIDER: "llama", AI_MODEL: "test", AI_URL: model },
+    ),
+  );
+  const reader = await listen(t, shelf(join(dir, "rehearsal"), ":memory:"));
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+  });
+  t.after(() => browser.close());
+  const p = await browser.newPage({ viewport: { width: 390, height: 820 } });
+  p.setDefaultTimeout(4500);
+  p.on("pageerror", console.error);
+  const click = (name) =>
+    p
+      .getByText(name, { exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+  await p.goto(url);
+  await click("New story");
+  await p.getByLabel("Title", { exact: true }).fill("Night & day");
+  await p.locator(".metadata summary").click();
+  await p.getByLabel(/Spice/).selectOption({ label: "3 / 5" });
+  await p.getByLabel("Genre").fill("Mystery");
+  const body = p.getByLabel("Story", { exact: true });
+  await body.fill("A lamp. ++Code++ ==Gold== ::Ember::");
+  const select = () => body.evaluate((el) => el.setSelectionRange(2, 6));
+  await select();
+  await click("Comment");
+  await p.getByLabel("New comment").fill("SECRET");
+  await click("Add comment");
+  await select();
+  await click("Local AI");
+  await p.getByLabel("Instruction").fill("Revise");
+  assert.equal(received, undefined);
+  await click("Send selection");
+  await p.getByLabel("Suggestion").waitFor();
+  assert.equal(received.path, "/v1/chat/completions");
+  assert.deepEqual(JSON.parse(received.messages[1].content), {
+    selection: "lamp",
+    prompt: "Revise",
+  });
+  assert.match(await body.inputValue(), /lamp/);
+  await click("Replace selection");
+  await click("Save edition");
+  await click("Confirm edition");
+  await click("Edition saved locally");
+  const [edition] = await (await fetch(url + "/editions")).json();
+  assert.doesNotMatch(JSON.stringify(edition), /SECRET|Revise/);
+  assert.match(await (await fetch(url + "/api")).text(), /SECRET/);
+  assert.ok(
+    (
+      await fetch(url + "/publish", {
+        method: "POST",
+        headers: { Origin: url, "Content-Type": "application/json" },
+        body: JSON.stringify(edition),
+      })
+    ).ok,
+  );
+  assert.equal((await fetch(reader + "/api")).status, 404);
+  await p.goto(reader);
+  await click("Night & day");
+  await p.locator("article mark").waitFor();
+  assert.equal(await p.locator("article u").innerText(), "Code");
+  assert.equal(await p.locator(".heat").innerText(), "Ember");
+  assert.match(await p.locator("article").innerText(), /lantern/);
+  assert.equal(await p.locator(".ratings small").innerText(), "🔥🔥");
+  assert.doesNotMatch(await p.content(), /SECRET|Revise/);
+  await click("Bookmark");
+  await click("↑ Upvote");
+  await p.getByText("Vote saved").waitFor();
+  const result = async () =>
+    (await (await fetch(reader + "/catalog")).json())[0];
+  assert.equal((await result()).up, 1);
+  await Promise.all([
+    p.waitForResponse((r) => r.url().endsWith("/vote")),
+    click("↓ Downvote"),
+  ]);
+  assert.equal((await result()).down, 1);
+  assert.equal((await result()).up, 0);
+  await click("All stories");
+  await click("Bookmarks");
+  await p.getByText("Night & day").waitFor();
+  assert.ok(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  );
+});
+test("container startup requires authentication and locks all routes", async (t) => {
+  assert.throws(() => settings("reader", { CONTAINER: "1" }));
+  const config = {
+    credential: "Basic " + Buffer.from(crypto.randomUUID()).toString("base64"),
+  };
+  for (const service of [
+    app(":memory:", null, config),
+    shelf(".", ":memory:", config),
+  ]) {
+    const url = await listen(t, service);
+    for (const route of ["/", "/catalog", "/api", "/actions.js"])
+      assert.equal((await fetch(url + route)).status, 401);
+    assert.equal(
+      (await fetch(url, { headers: { Authorization: config.credential } }))
+        .status,
+      200,
+    );
+  }
+});

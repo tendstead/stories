@@ -1,0 +1,26 @@
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS checks
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
+COPY package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+RUN npm run format-check && npm test
+
+FROM node:24.22.2-alpine3.23 AS web
+WORKDIR /work
+COPY package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY src src
+COPY index.html reader.js editions.js vite.config.js ./
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+
+FROM node:24.22.2-alpine3.23
+RUN apk add --no-cache python3 openssh-client && mkdir /data /published && chown node:node /data /published
+WORKDIR /app
+COPY --from=web /work/dist dist
+COPY --from=web /work/node_modules node_modules
+COPY package.json server.js access.js editions.js reader.js publish.js ai.js shelf.js actions.js ./
+COPY deploy/receive.py deploy/
+ENV DATA_DIR=/data PUBLIC_DIR=/published CONTAINER=1
+USER node
+CMD ["node","server.js"]

@@ -1,0 +1,37 @@
+x-app: &app
+  image: ghcr.io/tendstead/stories:${STORIES_VERSION:-0.1.0}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+services:
+  editor:
+    <<: *app
+    ports: ["127.0.0.1:4179:4179"]
+    environment:
+      SITE_ORIGIN: ${EDITOR_ORIGIN:?Set EDITOR_ORIGIN}
+      SITE_PASSWORD: ${EDITOR_PASSWORD:?Set EDITOR_PASSWORD}
+      STORIES_PUBLISH: nas
+      STORIES_ORIGIN: ${READER_ORIGIN:?Set READER_ORIGIN}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_URL: ${AI_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_TOKEN: ${AI_TOKEN:-}
+    volumes:
+      - library:/data
+      - published:/published
+  reader:
+    <<: *app
+    command: ["node", "shelf.js"]
+    ports: ["127.0.0.1:4180:4180"]
+    environment:
+      SITE_ORIGIN: ${READER_ORIGIN:?Set READER_ORIGIN}
+      SITE_PASSWORD: ${READER_PASSWORD:?Set READER_PASSWORD}
+    volumes:
+      - feedback:/data
+      - published:/published:ro
+volumes:
+  library:
+  feedback:
+  published:

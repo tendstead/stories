@@ -1,0 +1,97 @@
+import MarkdownIt from "markdown-it";
+const md = new MarkdownIt("zero", { html: false, breaks: true }).enable([
+  "heading",
+  "emphasis",
+  "list",
+  "blockquote",
+  "escape",
+  "newline",
+]);
+const escape = md.utils.escapeHtml;
+const marks = { "++": "u", "==": "mark", "::": "strong" };
+// Process text tokens only. Neither HTML nor links are enabled.
+md.renderer.rules.text = (tokens, i) =>
+  escape(tokens[i].content).replace(
+    /(\+\+|==|::)([^\n]+?)\1/g,
+    (_, key, text) => {
+      const tag = marks[key];
+      return (
+        "<" +
+        tag +
+        (key === "::" ? ' class="heat"' : "") +
+        ">" +
+        text +
+        "</" +
+        tag +
+        ">"
+      );
+    },
+  );
+export const prose = (text) => md.render(text);
+export function details(v) {
+  const { author, genre, summary, tags, spice, kink } = v.meta ?? {};
+  const rating = (name, n, icon) =>
+    n == null || n === ""
+      ? ""
+      : "<span>" +
+        name +
+        ' <b aria-label="' +
+        Number(n) +
+        ' of 5">' +
+        icon.repeat(+n) +
+        "<small>" +
+        icon.repeat(5 - n) +
+        "</small></b></span>";
+  return (
+    "<h1>" +
+    escape(v.title) +
+    '</h1><div class="facts">' +
+    [author, genre].filter(Boolean).map(escape).join(" · ") +
+    '</div><div class="ratings">' +
+    rating("Spice", spice, "🔥") +
+    rating("Kink", kink, "💎") +
+    "</div>" +
+    (tags || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map((t) => '<span class="tag">' + escape(t) + "</span>")
+      .join("") +
+    (summary
+      ? "<details><summary>Synopsis</summary>" + escape(summary) + "</details>"
+      : "")
+  );
+}
+export const style = `
+.reading{background:#181a1b;color:#f5eee6;overflow-wrap:anywhere;padding:clamp(16px,4vw,48px);font:clamp(1.12rem,2vw,1.3rem)/1.8 Georgia,serif;border-radius:20px;white-space:normal}
+.reading :is(h1,h2,h3,h4,h5,h6,summary){color:#ffab32;line-height:1.2;break-after:avoid}
+.reading h1{font-size:clamp(2rem,5vw,3rem);margin:.3em 0}
+.reading .heat{color:#ffaf95;border-bottom:2px solid #d76351}
+.reading mark{color:#fff3ce;background:#714317}
+.reading :is(.facts,.ratings,.tag,details){font:500 .92rem/1.65 system-ui;color:#e3d6c6}
+.reading .ratings{display:flex;gap:12px 24px;flex-wrap:wrap;margin:16px 0}
+.ratings small{opacity:.3;font-size:inherit}
+.reading .tag{display:inline-block;border:1px solid #84562e;border-radius:20px;padding:2px 12px;margin:0 6px 6px 0}
+.reading details{padding:16px 0;border-block:1px solid #554535;margin:1em 0;white-space:pre-wrap}
+.reading summary{cursor:pointer}
+@media print{.reading,.reading *{background:white!important;color:black!important}nav{display:none!important}}
+`;
+export function render({ versions }) {
+  const available = ["en", "de"].filter(
+    (l) => versions[l].title.trim() && versions[l].body.trim(),
+  );
+  if (!available.length) throw Error("Incomplete edition");
+  const first = available[0];
+  return `<!doctype html><html lang="${first}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(versions[first].title)}</title>
+<style>${style}
+body{margin:auto;max-width:820px;background:#111314;color:#eee;font:1rem system-ui}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:20px}
+a{color:#ffbf65}nav span{margin-right:auto}button{background:#292c30;color:inherit;padding:10px;border:1px solid #54483e;border-radius:12px;cursor:pointer}button[aria-pressed=true]{background:#874a12}
+article{display:none}article:target,body:not(:has(article:target)) article:first-of-type{display:block}
+</style>
+<nav><span>TENDSTEAD / STORIES</span>${available.map((l) => `<a href="#${l}">${l.toUpperCase()}</a>`).join("")}</nav>
+${available.map((l) => `<article class="reading" id="${l}" lang="${l}">${details(versions[l])}<div class="prose">${prose(versions[l].body)}</div></article>`).join("")}
+</html>`;
+}

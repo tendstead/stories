@@ -1,0 +1,10 @@
+**
+!package*.json
+!*.js
+!index.html
+!src/
+!src/*.svelte
+!src/main.js
+!deploy/
+!deploy/receive.py
+!Makefile
