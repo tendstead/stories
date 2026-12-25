@@ -1,0 +1,27 @@
+[Unit]
+Description=Stories password-only reader sessions
+After=local-fs.target
+Before=nginx.service
+
+[Service]
+DynamicUser=yes
+User=stories-login
+Group=www-data
+RuntimeDirectory=stories-login
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/usr/local/bin/stories-login
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=/etc/stories /srv/stories /var/lib/stories-feedback
+CapabilityBoundingSet=
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

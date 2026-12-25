@@ -22,3 +22,6 @@ known_hosts
 !index.html
 *.pdf
 *.epub
+
+/deploy/login/stories-login
+!/deploy/login/login.html

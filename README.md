@@ -19,7 +19,7 @@ Run `docker compose pull && docker compose up -d`. For a source build, clone thi
 * Proxy the editor origin to loopback port 4179. Keep it private on your LAN or VPN. Sign in as **editor**.
 * Proxy the reader origin to loopback port 4180. Sign in as **reader**. Everyone with this password sees every published story.
 * Use distinct HTTPS origins without trailing slashes. Preserve Host, Origin and Authorization headers. Terminate TLS at the proxy, disable caching, limit request rates and keep access logs private. Do not expose the HTTP ports directly. For a containerized proxy, use a shared private Docker network with separate upstreams instead of host loopback.
-* Both services use HTTP Basic authentication. For shared devices use a private browser window and close it afterwards. Credentials are visible to host administrators. For file-based secrets replace SITE_PASSWORD with SITE_PASSWORD_FILE pointing to a mounted secret.
+* The standalone Node editor and shelf use HTTP Basic authentication. The separate Pi reader uses the password form described below. For shared devices use a private browser window and close it afterwards. Credentials are visible to host administrators. For file-based secrets replace SITE_PASSWORD with SITE_PASSWORD_FILE pointing to a mounted secret.
 * Stop both services before backing up the library, published, views and feedback volumes together. Protect these backups and .env separately. Drafts and old revisions are stored in plaintext on disk. The reader has read-only access to published pages and its own writable feedback database. It cannot mount the draft library through this Compose configuration.
 
 ## Writing and publishing
@@ -95,3 +95,11 @@ Optional **formatted** paragraph.
 Another paragraph.
 :::
 ```
+
+### Password-only Pi reader
+
+Build the helper with Go 1.26.2 or newer. From deploy/login run `CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -o stories-login .` for a Pi 1. Install the executable at /usr/local/bin/stories-login, install deploy/stories-login.service under /etc/systemd/system and enable it before activating deploy/reader.conf. Keep the existing TLS and server name settings. nginx needs the auth_request module and the www-data group. Check nginx configuration before reloading. Update availability checks to expect a redirect to /login?next=/ on an anonymous GET to / and a working password form.
+
+The service reads the existing reader SHA-512 crypt entry in /var/lib/stories-auth/readers. Changing it through the editor invalidates previous sessions. Browser sessions last up to 12 hours or up to 30 days when explicitly remembered. Sessions are held in memory and end on service restart. Use /logout on shared devices. The login page requires HTTPS with the original Host and Origin headers. Login attempts are rate limited.
+
+Run `go test ./...` under deploy/login. From the project root run `BROWSER_CHECK=deploy/login-browser.mjs bash deploy/test-reader.sh` with nginx, OpenSSL, curl and Playwright Chromium installed. The test uses an isolated localhost TLS listener and synthetic credentials.
