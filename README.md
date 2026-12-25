@@ -50,7 +50,9 @@ The configured model receives the published title, text, genre, tags, kinks, con
 
 ## Editor-only view history
 
-Open Editions, select a story and expand the view count. Each successful story page request adds one to that story’s hourly count, including reloads. Known prefetch requests are skipped. The counter stores only the story ID, UTC hour and count. The editor displays local time and mounts this database read-only. The reader has no statistics endpoint. Keep proxy access logs disabled if you want to avoid separate identifying logs. On the Pi, a successful JavaScript view request counts as a page open. The editor retrieves hourly totals and aggregate votes over SSH when an edition opens, then every minute while visible.
+Open Editions, select a story and expand the view count. Each successful story page request adds one to that story’s hourly count, including reloads. Known prefetch requests are skipped. The counter stores only the story ID, UTC hour and count. The editor displays local time and mounts this database read-only. The reader has no statistics endpoint. Keep proxy access logs disabled if you want to avoid separate identifying logs. On the Pi, a successful JavaScript view request counts as a page open. The editor synchronizes published editions from Gutenberg on startup, after publication changes and every five minutes in batches of up to 32. Only hourly counts, vote totals and the sync timestamp are cached per destination and edition. The editor reads this cache locally and checks it every minute while visible. A failed transfer preserves the last successful snapshot. Withdrawn stories keep their last cached history. No reader tokens or addresses are copied.
+
+Before upgrading the editor, install the matching deploy/receive.py on the Pi. Apply the additive feedback_cache definition from schema.sql to the existing editor database as administrator and grant SELECT, INSERT and UPDATE on that table to the editor role. The old editor and single-story feedback operation remain compatible.
 
 ## Selection prompts
 
@@ -74,7 +76,7 @@ For a standalone installation set both TLS_CERT_FILE and TLS_KEY_FILE to read-on
 
 ## PostgreSQL editor storage
 
-The editor supports a dedicated PostgreSQL database on an existing private Docker network. Apply schema.sql to the empty database as its administrator. Restrict database CONNECT and schema USAGE to the application role and administrators. Grant SELECT and INSERT on revisions, SELECT, INSERT and UPDATE on translated_parts, and SELECT, INSERT, UPDATE and DELETE on editions, publications and translations. The runtime needs no DDL privileges.
+The editor supports a dedicated PostgreSQL database on an existing private Docker network. Apply schema.sql to the empty database as its administrator. Restrict database CONNECT and schema USAGE to the application role and administrators. Grant SELECT and INSERT on revisions, SELECT, INSERT and UPDATE on translated_parts and feedback_cache, and SELECT, INSERT, UPDATE and DELETE on editions, publications and translations. The runtime needs no DDL privileges.
 
 Set STORIES_DB=postgres, PGHOST, PGPORT (default 5432), PGDATABASE, PGUSER and PGPASSWORD_FILE (a read-only password mount). Keep the data directory for the publisher’s SSH key and known_hosts. Run one editor replica. A configured PostgreSQL backend fails startup if unavailable. The reader keeps its independent SQLite feedback database.
 

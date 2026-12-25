@@ -514,12 +514,15 @@ test("Pi editor rotates shared access explicitly and displays only aggregate fee
         assert.equal(payload.password, secret);
         return;
       }
-      assert.deepEqual(payload, { operation: "feedback", id });
+      if (payload.operation === "publish") return;
+      assert.deepEqual(payload, { operation: "feedback_batch", ids: [id] });
       return {
-        up: 3,
-        down: 1,
-        views: [{ hour: 3600000, count: 8 }],
-        extra: "private",
+        [id]: {
+          up: 3,
+          down: 1,
+          views: [{ hour: 3600000, count: 8 }],
+          extra: "private",
+        },
       };
     },
   });
@@ -579,6 +582,9 @@ test("Pi editor rotates shared access explicitly and displays only aggregate fee
   await submit.click();
   await p.getByText("Gutenberg reader password updated.").waitFor();
   assert.deepEqual(operations, ["password"]);
+  assert.equal(await (await fetch(url + "/feedback/" + id)).json(), null);
+  const [edition] = await (await fetch(url + "/editions")).json();
+  assert.ok((await post("/publish", edition)).ok);
   await p
     .getByText("Editions", { exact: true })
     .filter({ visible: true })
@@ -587,6 +593,9 @@ test("Pi editor rotates shared access explicitly and displays only aggregate fee
   await p.getByText("Mock story", { exact: true }).first().click();
   await p.getByText(/3 upvotes/).waitFor();
   await p.getByText(/8 views/).waitFor();
+  await p.getByText(/Updates every 5 minutes/).waitFor();
+  await p.getByText(/8 views/).click();
+  assert.deepEqual(operations, ["password", "publish", "feedback_batch"]);
   assert.ok(!(await (await fetch(url + "/api")).text()).includes(secret));
   assert.ok(
     !(await (await fetch(url + "/feedback/" + id)).text()).includes("private"),

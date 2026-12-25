@@ -1,3 +1,4 @@
+import { feedbackSync } from "./feedback.js";
 import { localDatabase, postgresDatabase } from "./database.js";
 import { validPhrase } from "./passphrase.js";
 import { allowed, settings, asset, siteServer } from "./access.js";
@@ -21,10 +22,11 @@ import { digest, destination } from "./publish.js";
 export function app(file, publisher = null, config = {}, ai = {}) {
   let generating = false,
     rotating = false;
-  const fetching = new Map();
+
   const transfers = new Set();
   const target = publisher?.target;
   const db = typeof file === "string" ? localDatabase(file) : file;
+  const counts = publisher?.pi ? feedbackSync(db, publisher) : null;
   const writers = new Map();
   async function serialize(id, operation) {
     const previous = writers.get(id);
@@ -85,30 +87,13 @@ export function app(file, publisher = null, config = {}, ai = {}) {
           const id = feedback[1];
           if (!(await db.prepare("SELECT 1 FROM editions WHERE id=?").get(id)))
             return send(404, null);
-          try {
-            if (!fetching.has(id))
-              fetching.set(
-                id,
-                publisher
-                  .transfer({ operation: "feedback", id })
-                  .finally(() => fetching.delete(id)),
-              );
-            const { views, up, down } = await fetching.get(id);
-            if (
-              !Array.isArray(views) ||
-              ![up, down].every(Number.isSafeInteger)
-            )
-              return send(502, null);
-            return send(200, { views, up, down });
-          } catch {
-            return send(502, null);
-          }
+          return send(200, await counts.read(id));
         }
         const stats = path.match(/^\/stats\/([a-f0-9-]{36})$/);
         if (stats) {
           const id = stats[1];
           let views = null;
-          if (config.views) {
+          if (!publisher?.pi && config.views) {
             let counts;
             try {
               counts = new DatabaseSync(config.views, {
@@ -321,6 +306,7 @@ export function app(file, publisher = null, config = {}, ai = {}) {
                   "INSERT INTO publications(id,target,digest) VALUES(?,?,?) ON CONFLICT(id,target) DO UPDATE SET digest=excluded.digest",
                 )
                 .run(id, target, hash);
+            counts?.schedule();
             if (!remove) await queue.enqueue(editionData(r), hash);
             return send(200, {
               translation: await queue.status(id),
@@ -410,6 +396,7 @@ export function app(file, publisher = null, config = {}, ai = {}) {
     }
   });
   server.on("close", () => {
+    counts?.close();
     queue.close();
     db.close();
   });

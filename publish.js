@@ -60,9 +60,12 @@ export function destination(dir, mode = "off", origin = "") {
     pi: mode === "pi",
     transfer(payload) {
       return new Promise((resolve, reject) => {
+        const stats = ["feedback", "feedback_batch"].includes(
+          payload.operation,
+        );
         const child = spawn(cmd, args, {
           stdio: ["pipe", "pipe", "ignore"],
-          timeout: 30000,
+          timeout: stats ? 60000 : 30000,
           killSignal: "SIGKILL",
         });
         let ack = "";
@@ -70,11 +73,10 @@ export function destination(dir, mode = "off", origin = "") {
         child.stdin.on("error", reject);
         child.stdout.on("data", (data) => {
           ack += data;
-          if (ack.length > (payload.operation === "feedback" ? 4000000 : 128))
-            child.kill("SIGKILL");
+          if (ack.length > (stats ? 4000000 : 128)) child.kill("SIGKILL");
         });
         child.on("close", (code) => {
-          if (code === 0 && payload.operation === "feedback") {
+          if (code === 0 && stats) {
             try {
               return resolve(JSON.parse(ack));
             } catch {

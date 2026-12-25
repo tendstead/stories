@@ -12,6 +12,8 @@
   let job = $derived(story.translation);
   let votes = $state(null),
     loading = $state(false),
+    syncedAt = $state(null),
+    stale = $state(false),
     feedbackError = $state("");
   async function readCounts() {
     if (!story.pi) return refresh();
@@ -19,11 +21,19 @@
     loading = true;
     try {
       const result = await api("/feedback/" + story.id);
+      if (!result) {
+        feedbackError = story.sent
+          ? "Waiting for the first Gutenberg sync."
+          : "No published view history.";
+        return;
+      }
+      syncedAt = result.syncedAt;
+      stale = result.stale;
       views = result.views;
       votes = { up: result.up, down: result.down };
       feedbackError = "";
     } catch {
-      feedbackError = "Gutenberg unavailable. Counts could not be refreshed.";
+      feedbackError = "Unable to read saved counts.";
     } finally {
       loading = false;
     }
@@ -88,6 +98,13 @@
       </button>{/if}
   {:else if !story.autoTranslate}<p>Automatic translation is off.</p>{/if}
   {#if votes}<p>↑ {votes.up} upvotes · ↓ {votes.down} downvotes</p>{/if}
+  {#if syncedAt}<p>
+      Synced {date(syncedAt)}{story.sent
+        ? stale
+          ? " · Refresh delayed. Showing saved counts."
+          : " · Updates every 5 minutes"
+        : " · Archived"}
+    </p>{/if}
   {#if feedbackError}<p role="status">{feedbackError}</p>{/if}
   <details
     ontoggle={(e) => {
@@ -98,11 +115,15 @@
       {views === null
         ? loading
           ? "Loading views…"
-          : "View history unavailable"
+          : story.pi
+            ? "View history"
+            : "View history unavailable"
         : views.reduce((sum, row) => sum + row.count, 0) + " views"} · Editor only
     </summary>
     <p>Story opens per hour in your local time, including reloads.</p>
-    <button disabled={loading} onclick={readCounts}>Refresh counts</button>
+    {#if !story.pi}<button disabled={loading} onclick={readCounts}>
+        Refresh counts
+      </button>{/if}
     {#if views?.length}<div>
         <table>
           <thead><tr><th>Hour starting</th><th>Views</th></tr></thead>

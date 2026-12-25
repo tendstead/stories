@@ -443,7 +443,7 @@
             .filter((l) => complete(story.versions, l))
             .join(" · ")
             .toUpperCase()}
-          {#key story.id}
+          {#key story.id + story.sent}
             <Stats {story} {api} />
           {/key}
           <aside class="publish">
