@@ -6,7 +6,7 @@
   import Stats from "./Stats.svelte";
   import Notes from "./Notes.svelte";
   import { prose, details } from "../reader.js";
-  import { languages, complete } from "../editions.js";
+  import { validateBlocks, languages, complete } from "../editions.js";
   import { onMount, tick } from "svelte";
   let picker = $state(),
     editor = $state(),
@@ -21,8 +21,50 @@
     { label: "Italic", marker: "*", key: "I", tag: "i" },
     { label: "Underline", marker: "++", key: "U", tag: "u" },
     { label: "Highlight", marker: "==", key: "Shift+H" },
-    { label: "Spicy passage", marker: "::", key: "Shift+E" },
+    { label: "Spicy accent", marker: "::", key: "Shift+E" },
+    { label: "Kink block", marker: ":::kink", key: "Shift+J" },
   ];
+  let blockDialog = $state(),
+    blockLabel = $state(""),
+    blockError = $state(""),
+    startBlock = 0,
+    endBlock = 0;
+  function chooseBlock() {
+    startBlock = editor.selectionStart;
+    endBlock = editor.selectionEnd;
+    blockLabel = blockError = "";
+    blockDialog.showModal();
+  }
+  async function insertBlock() {
+    const v = story.versions[lang];
+    const before = v.body.slice(0, startBlock),
+      after = v.body.slice(endBlock);
+    const content = v.body.slice(startBlock, endBlock) || "text";
+    const prefix =
+      before +
+      (before && !before.endsWith("\n") ? "\n" : "") +
+      ":::kink " +
+      blockLabel.trim() +
+      "\n";
+    const body =
+      prefix +
+      content +
+      "\n:::" +
+      (after && !after.startsWith("\n") ? "\n" : "") +
+      after;
+    try {
+      validateBlocks({ ...v, body });
+    } catch (e) {
+      blockError = e.message;
+      return;
+    }
+    v.body = body;
+    change();
+    blockDialog.close();
+    await tick();
+    editor.focus();
+    editor.setSelectionRange(prefix.length, prefix.length + content.length);
+  }
   function shortcut(event) {
     if (
       busy ||
@@ -38,6 +80,7 @@
     if (!event.repeat) format(command.marker);
   }
   async function format(marker) {
+    if (marker === ":::kink") return chooseBlock();
     let start = editor.selectionStart,
       end = editor.selectionEnd;
     const v = story.versions[lang];
@@ -207,6 +250,8 @@
   }
   function edition(withdraw = false) {
     action(async () => {
+      if (!withdraw)
+        for (const l of selected) validateBlocks(story.versions[l]);
       await api(withdraw ? "/withdraw" : "/edition", {
         id: story.id,
         rev: story.rev,
@@ -579,6 +624,49 @@
               </div>
             {/key}
           </details>
+          <dialog bind:this={blockDialog} aria-label="Kink block">
+            <form
+              onsubmit={(e) => {
+                e.preventDefault();
+                insertBlock();
+              }}
+            >
+              <h2>Kink block</h2>
+              <p>
+                Readers see this label in the overview and can open the passage
+                or skip it. The text is still in the page source.
+              </p>
+              <label for="block-label">Kink label</label>
+              <input
+                id="block-label"
+                list="block-options"
+                bind:value={blockLabel}
+                maxlength="120"
+                required
+                class="block-label"
+                placeholder="Choose or enter a label"
+              />
+              <datalist id="block-options">
+                {#each (v.meta.kinks ?? "")
+                  .split(",")
+                  .map((t) => t.trim())
+                  .filter(Boolean) as option}<option value={option}
+                  ></option>{/each}
+              </datalist>
+              {#if blockError}<p role="alert">{blockError}</p>{/if}
+              <div class="tools">
+                <button type="button" onclick={() => blockDialog.close()}>
+                  Cancel
+                </button><button
+                  type="submit"
+                  class="confirm"
+                  disabled={!blockLabel.trim()}
+                >
+                  Mark passage
+                </button>
+              </div>
+            </form>
+          </dialog>
           <div class="tools formats">
             {#each formats as command}
               <button
@@ -634,7 +722,7 @@
           <article class="reading" {lang}>
             {@html details(v)}
             <div class="prose">
-              {@html prose(v.body || "No text in this language yet.")}
+              {@html prose(v.body || "No text in this language yet.", lang)}
             </div>
           </article>
         {/if}
@@ -720,6 +808,12 @@
     height: 20px;
     flex-shrink: 0;
     accent-color: var(--ts-primary);
+  }
+  dialog .block-label {
+    width: 100%;
+    height: auto;
+    padding: 12px;
+    box-sizing: border-box;
   }
   dialog .tools {
     justify-content: end;

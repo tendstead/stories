@@ -1,7 +1,7 @@
 import { suggest } from "./ai.js";
 import { digest } from "./publish.js";
 import { render } from "./reader.js";
-import { complete, languages } from "./editions.js";
+import { passages, validateBlocks, complete, languages } from "./editions.js";
 
 const retryDelay = 15 * 60 * 1000;
 const names = { de: "German", en: "English" };
@@ -48,11 +48,21 @@ export async function translate(edition, to, request) {
         meta[key],
         key === "summary" ? key : key + " list (keep comma separators)",
       );
-  return {
-    title: await field(v.title, "title"),
-    body: await field(v.body, "passage"),
-    meta,
-  };
+  const title = await field(v.title, "title");
+  const translated = [];
+  for (const part of passages(v.body)) {
+    const label = part.label
+      ? (await field(part.label, "kink label")).trim()
+      : "";
+    if (part.label && (!label || /[\r\n,]/.test(label)))
+      throw Error("Invalid translated label");
+    const text = await field(part.text, "passage");
+    if (/^:::/m.test(text)) throw Error("Unexpected passage marker");
+    translated.push(label ? ":::kink " + label + text + ":::" : text);
+  }
+  const version = { title, body: translated.join(""), meta };
+  validateBlocks(version);
+  return version;
 }
 
 export function translations(db, publisher, ai, transfers) {

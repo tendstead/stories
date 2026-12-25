@@ -51,6 +51,21 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
     await composer.press(keys);
     assert.equal(await composer.inputValue(), expected);
   }
+  await composer.fill("Before\nFirst **line**\n\nSecond line\nAfter");
+  await composer.evaluate((el) =>
+    el.setSelectionRange(7, el.value.indexOf("\nAfter")),
+  );
+  await click("Kink block");
+  await p.getByLabel("Kink label").fill("Silk");
+  await click("Mark passage");
+  await click("Preview");
+  const block = p.locator("details.optional");
+  await block.locator("summary").waitFor();
+  assert.equal(await block.locator("strong").isVisible(), false);
+  assert.match(await p.locator("article").innerText(), /After/);
+  await block.locator("summary").click();
+  assert.equal(await block.locator("strong").innerText(), "line");
+  await click("Back");
   await composer.fill("");
   await composer.press("Control+b");
   await p.keyboard.type("Word");

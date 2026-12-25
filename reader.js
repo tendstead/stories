@@ -1,4 +1,4 @@
-import { languages, publicMeta } from "./editions.js";
+import { languages, publicMeta, passages, validateBlocks } from "./editions.js";
 import MarkdownIt from "markdown-it";
 const md = new MarkdownIt("zero", { html: false, breaks: true }).enable([
   "heading",
@@ -28,10 +28,29 @@ md.renderer.rules.text = (tokens, i) =>
       );
     },
   );
-export const prose = (text) => md.render(text);
+export function prose(text, lang = "en") {
+  try {
+    return passages(text)
+      .map(({ label, text }) =>
+        label
+          ? `<details class="optional"><summary>💎 ${escape(label)} <span>${lang === "de" ? "Optionale Passage" : "Optional passage"}</span></summary>${md.render(text)}</details>`
+          : md.render(text),
+      )
+      .join("");
+  } catch (e) {
+    return "<p>" + escape(e.message) + "</p>";
+  }
+}
+function displayMeta(v) {
+  try {
+    return validateBlocks(v);
+  } catch {
+    return v.meta;
+  }
+}
 export function details(v) {
   const { author, genre, summary, tags, kinks, warnings, spice, kink } =
-    v.meta ?? {};
+    displayMeta(v) ?? {};
   const rating = (name, n, icon) =>
     n == null || n === ""
       ? ""
@@ -90,6 +109,10 @@ export const style = `
 .reading .tag{display:inline-block;border:1px solid #84562e;border-radius:20px;padding:2px 12px;margin:0 6px 6px 0}
 .reading details{padding:16px 0;border-block:1px solid #554535;margin:1em 0;white-space:pre-wrap}
 .reading summary{cursor:pointer}
+.reading details.optional{font:inherit;color:inherit;white-space:normal;border:1px solid #84562e;border-radius:12px;padding:12px 16px}
+.reading .optional summary{font:600 .98rem/1.6 system-ui;color:#ffbf65}
+.optional summary span{color:#e3d6c6;font-weight:400;font-size:.86rem;margin-left:8px}
+.reading .optional p:last-child{margin-bottom:0}
 @media print{.reading,.reading *{background:white!important;color:black!important}nav{display:none!important}}
 `;
 export function render({ versions, machine }) {
@@ -107,7 +130,7 @@ export function render({ versions, machine }) {
     : "";
   return `<!doctype html><html lang="${first}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="story-details" content="${encodeURIComponent(JSON.stringify(publicMeta(versions[first].meta).meta ?? {}))}">
+<meta name="story-details" content="${encodeURIComponent(JSON.stringify(publicMeta(displayMeta(versions[first])).meta ?? {}))}">
 <title>${escape(versions[first].title)}</title>
 <style>${style}
 body{margin:auto;max-width:820px;background:#111314;color:#eee;font:1rem system-ui}
@@ -127,7 +150,7 @@ ${notice}
 ${available
   .map(
     (l) =>
-      `<article class="reading" id="${l}" lang="${l}">${machine === l ? `<span class="tag">${label}</span>` : ""}${details(versions[l])}<div class="prose">${prose(versions[l].body)}</div></article>`,
+      `<article class="reading" id="${l}" lang="${l}">${machine === l ? `<span class="tag">${label}</span>` : ""}${details(versions[l])}<div class="prose">${prose(versions[l].body, l)}</div></article>`,
   )
   .join("")}
 </html>`;

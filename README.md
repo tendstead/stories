@@ -81,3 +81,15 @@ Set STORIES_DB=postgres, PGHOST, PGPORT (default 5432), PGDATABASE, PGUSER and P
 Existing SQLite installations are not automatically imported. Stop writes, take a consistent snapshot, and transfer and verify any populated tables before switching. Keep the original file offline for rollback. After new writes, restoring an old SQLite snapshot alone would lose changes. Include the PostgreSQL database in ongoing backups.
 
 Run make app-check to exercise a disposable PostgreSQL 18 instance, synthetic concurrent saves, translations, persistence across editor restarts and withdrawal.
+
+### Optional passages
+
+Select one or more paragraphs and choose **Kink block** (Ctrl/Command + Shift + J). Choose an existing kink or enter a new label. The reader lists the label in the overview and shows a closed disclosure in the story. Readers can continue past it or open it without JavaScript. The complete passage remains in the HTML and is accessible in the source. Use separate blocks without nesting. The inline spicy accent shortcut (Ctrl/Command + Shift + E) remains visible.
+
+```markdown
+:::kink Silk
+Optional **formatted** paragraph.
+
+Another paragraph.
+:::
+```
