@@ -34,6 +34,8 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
       .click();
   await p.goto(url);
   await click("New story");
+  assert.equal(await p.locator("textarea").getAttribute("lang"), "de");
+  await click("EN");
   const composer = p.getByLabel("Story", { exact: true });
   for (const [keys, expected] of [
     ["Control+b", "**Text**"],
@@ -48,7 +50,38 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
     await composer.selectText();
     await composer.press(keys);
     assert.equal(await composer.inputValue(), expected);
+    await composer.press(keys);
+    assert.equal(await composer.inputValue(), "Text");
   }
+  await composer.fill("this **is** bold");
+  await composer.selectText();
+  await click("Bold");
+  assert.equal(await composer.inputValue(), "**this is bold**");
+  await click("Bold");
+  assert.equal(await composer.inputValue(), "this is bold");
+  await composer.fill("Before\nFirst **line**\n\nSecond line\nAfter");
+  await composer.evaluate((el) =>
+    el.setSelectionRange(7, el.value.indexOf("\nAfter")),
+  );
+  await click("Kink block");
+  await p.getByLabel("Kink label").fill("Silk");
+  await click("Mark passage");
+  await click("Kink block");
+  assert.equal(
+    await composer.inputValue(),
+    "Before\nFirst **line**\n\nSecond line\nAfter",
+  );
+  await click("Kink block");
+  await p.getByLabel("Kink label").fill("Silk");
+  await click("Mark passage");
+  await click("Preview");
+  const block = p.locator("details.optional");
+  await block.locator("summary").waitFor();
+  assert.equal(await block.locator("strong").isVisible(), false);
+  assert.match(await p.locator("article").innerText(), /After/);
+  await block.locator("summary").click();
+  assert.equal(await block.locator("strong").innerText(), "line");
+  await click("Back");
   await composer.fill("");
   await composer.press("Control+b");
   await p.keyboard.type("Word");
@@ -94,8 +127,10 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
     409,
   );
   await p.setViewportSize({ width: 375, height: 720 });
+  await click("DE");
   await click("Editions");
-  await click("Orchard");
+  await click("Garten");
+  await click("EN");
   await p.locator("article").waitFor();
   assert.match(await p.locator("article").innerText(), /Original <img src=x>/);
   assert.equal(await p.locator("article img").count(), 0);
@@ -133,6 +168,7 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
   assert.ok(!existsSync(saved));
   await click("Library");
   await click("Orchard");
+  await click("EN");
   assert.equal(
     await p.getByLabel("Story", { exact: true }).inputValue(),
     "Unpublished",
@@ -148,7 +184,8 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
   await click("Restore both languages as new revision");
   await p.getByText("Saved", { exact: true }).waitFor();
   await p.reload();
-  await click("Orchard");
+  await click("Garten");
+  await click("EN");
   assert.equal(
     await p.getByLabel("Story", { exact: true }).inputValue(),
     "Original <img src=x>",
@@ -298,7 +335,26 @@ test("private annotations, explicit selection and a separate published shelf", a
       for await (const chunk of req) body += chunk;
       received = { path: req.url, ...JSON.parse(body) };
       res.end(
-        JSON.stringify({ choices: [{ message: { content: "lantern" } }] }),
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: received.messages[0].content.includes(
+                  "Suggest metadata",
+                )
+                  ? JSON.stringify({
+                      title: "Licht",
+                      kinks: ["Silk"],
+                      warnings: ["Darkness"],
+                      tags: ["Night", "Stars"],
+                      spice: 5,
+                      author: "ignored",
+                    })
+                  : "lantern",
+              },
+            },
+          ],
+        }),
       );
     }),
   );
@@ -351,6 +407,16 @@ test("private annotations, explicit selection and a separate published shelf", a
   });
   assert.match(await body.inputValue(), /lamp/);
   await click("Replace selection");
+  await click("Suggest title and details");
+  await click("Fill empty fields");
+  assert.deepEqual(JSON.parse(received.messages[1].content), {
+    story: await body.inputValue(),
+  });
+  assert.match(received.messages[0].content, /German/);
+  await p.getByRole("button", { name: "Remove Stars" }).click();
+  await p.getByLabel("Tags", { exact: true }).fill("Rain");
+  await p.getByLabel("Tags", { exact: true }).press("Enter");
+  await click("Dismiss");
   await click("Save edition");
   await click("Confirm edition");
   await click("Edition saved locally");
@@ -368,7 +434,15 @@ test("private annotations, explicit selection and a separate published shelf", a
   );
   assert.equal((await fetch(reader + "/api")).status, 404);
   await p.goto(reader);
+  const exclude = p.getByLabel("Exclude kink");
+  await exclude.selectOption("silk");
+  await p.getByText("No matches").waitFor();
+  await click("Clear filters");
+  await p.getByLabel("Genre").selectOption("mystery");
+  await p.getByLabel("Tags").selectOption("rain");
+  await p.getByLabel("Spice").selectOption("3");
   await click("Night & day");
+  await p.getByText("Darkness", { exact: true }).waitFor();
   await p.locator("article mark").waitFor();
   assert.equal(await p.locator("article u").innerText(), "Code");
   assert.equal(await p.locator(".heat").innerText(), "Ember");
@@ -537,4 +611,52 @@ test("passphrase limits count Unicode code points", () => {
     null,
   ])
     assert.ok(!validPhrase(value));
+});
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+test("Pi index safely filters published metadata and preserves legacy links", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-catalog-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const html of [
+    "<title>Legacy</title>",
+    render({
+      versions: {
+        de: {
+          title: "Wald",
+          body: "Baum",
+          meta: { kinks: "Silk", warnings: "<img src=x>", private: "SECRET" },
+        },
+        en: { title: "Forest", body: "Tree" },
+      },
+    }),
+  ]) {
+    const dir = join(root, crypto.randomUUID());
+    mkdirSync(dir);
+    writeFileSync(join(dir, "index.html"), html);
+  }
+  execFileSync("python3", [
+    "-I",
+    "-c",
+    'import runpy,sys,pathlib;runpy.run_path("deploy/receive.py")["catalog"](pathlib.Path(sys.argv[1]))',
+    root,
+  ]);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route("https://example.org/**", (route) =>
+    route.fulfill(
+      route.request().url().endsWith("actions.js")
+        ? { path: "actions.js", contentType: "application/javascript" }
+        : { path: join(root, "index.html"), contentType: "text/html" },
+    ),
+  );
+  await page.goto("https://example.org/");
+  assert.equal(await page.locator("img").count(), 0);
+  assert.doesNotMatch(await page.content(), /SECRET/);
+  assert.equal(await page.locator("a:visible").count(), 2);
+  await page.getByLabel("Exclude kink").selectOption("silk", { timeout: 3000 });
+  assert.equal(await page.locator("a:visible").innerText(), "Legacy");
 });

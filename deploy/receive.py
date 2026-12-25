@@ -36,9 +36,12 @@ def catalog(root):
         if not page.is_file() or page.is_symlink():
             continue
         with page.open(encoding="utf-8") as source:
-            title = re.search(r"<title>([^<]*)</title>", source.read(16384))
+            head = source.read(400000).partition("<style>")[0]
+            title = re.search(r"<title>([^<]*)</title>", head)
+            metadata = re.search(r'<meta name="story-details" content="([^"]*)">', head)
+        info = markup.escape(metadata[1]) if metadata else ""
         name = markup.escape(markup.unescape(title[1])) if title else "Untitled"
-        links.append((page.stat().st_mtime_ns, f'<a href="/{folder.name}/index.html">{name}</a>'))
+        links.append((page.stat().st_mtime_ns, f'<a data-story="{info}" href="/{folder.name}/index.html"><strong>{name}</strong></a>'))
     body = "".join(link for _, link in sorted(links, reverse=True))
     start = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -47,8 +50,8 @@ body{background:#111314;color:#eee;font:18px system-ui;max-width:740px;margin:9v
 h1,a{color:#ffab32;font-family:Georgia,serif}
 a{display:block;padding:20px;margin:14px 0;border:1px solid #554535;border-radius:16px;
 background:#181a1b;overflow-wrap:anywhere;font-size:1.35rem;text-decoration:none}
-a:hover,a:focus{border-color:#ffab32}</style>
-<small>TENDSTEAD / STORIES</small><h1>Reading room</h1>"""
+a:hover,a:focus{border-color:#ffab32}a[hidden]{display:none} input{font:inherit;background:#181a1b;color:inherit;padding:12px;border:1px solid #554535;border-radius:12px;width:100%;box-sizing:border-box}</style>
+<h1>Reading room</h1><input type="search" aria-label="Find a story" placeholder="Find a story…"><div id="filters"></div><script src="/actions.js" defer></script>"""
     replace(root / "index.html", (start + (body or "No published stories yet.") + "</html>").encode())
 
 

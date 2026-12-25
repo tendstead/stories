@@ -74,7 +74,12 @@ export function allowed(req, res, server, config) {
   return true;
 }
 export function asset(path, res, reader = false) {
-  if (path !== "/" && !/^\/assets\/[\w-]+\.(js|css)$/.test(path)) return false;
+  if (
+    path !== "/" &&
+    path !== "/book.svg" &&
+    !/^\/assets\/[\w-]+\.(js|css)$/.test(path)
+  )
+    return false;
   const data = readFileSync(
     new URL("./dist" + (path === "/" ? "/index.html" : path), import.meta.url),
   );
@@ -83,9 +88,11 @@ export function asset(path, res, reader = false) {
       "Content-Type":
         path === "/"
           ? "text/html; charset=utf-8"
-          : path.endsWith(".js")
-            ? "text/javascript"
-            : "text/css",
+          : path === "/book.svg"
+            ? "image/svg+xml"
+            : path.endsWith(".js")
+              ? "text/javascript"
+              : "text/css",
     })
     .end(
       reader && path === "/"

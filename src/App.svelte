@@ -1,11 +1,16 @@
 <script>
+  import { toggleFormat } from "./format.js";
+  import Chips from "./Chips.svelte";
+  import Suggestions from "./Suggestions.svelte";
   import { AppShell } from "@tendstead/ui";
   import ReaderPassword from "./ReaderPassword.svelte";
   import Stats from "./Stats.svelte";
   import Notes from "./Notes.svelte";
   import { prose, details } from "../reader.js";
-  import { languages, complete } from "../editions.js";
+  import { validateBlocks, languages, complete } from "../editions.js";
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  const mobile = new MediaQuery("(max-width: 767px)");
   let picker = $state(),
     editor = $state(),
     selected = $state([]);
@@ -19,8 +24,50 @@
     { label: "Italic", marker: "*", key: "I", tag: "i" },
     { label: "Underline", marker: "++", key: "U", tag: "u" },
     { label: "Highlight", marker: "==", key: "Shift+H" },
-    { label: "Spicy passage", marker: "::", key: "Shift+E" },
+    { label: "Spicy accent", marker: "::", key: "Shift+E" },
+    { label: "Kink block", marker: ":::kink", key: "Shift+J" },
   ];
+  let blockDialog = $state(),
+    blockLabel = $state(""),
+    blockError = $state(""),
+    startBlock = 0,
+    endBlock = 0;
+  function chooseBlock() {
+    startBlock = editor.selectionStart;
+    endBlock = editor.selectionEnd;
+    blockLabel = blockError = "";
+    blockDialog.showModal();
+  }
+  async function insertBlock() {
+    const v = story.versions[lang];
+    const before = v.body.slice(0, startBlock),
+      after = v.body.slice(endBlock);
+    const content = v.body.slice(startBlock, endBlock) || "text";
+    const prefix =
+      before +
+      (before && !before.endsWith("\n") ? "\n" : "") +
+      ":::kink " +
+      blockLabel.trim() +
+      "\n";
+    const body =
+      prefix +
+      content +
+      "\n:::" +
+      (after && !after.startsWith("\n") ? "\n" : "") +
+      after;
+    try {
+      validateBlocks({ ...v, body });
+    } catch (e) {
+      blockError = e.message;
+      return;
+    }
+    v.body = body;
+    change();
+    blockDialog.close();
+    await tick();
+    editor.focus();
+    editor.setSelectionRange(prefix.length, prefix.length + content.length);
+  }
   function shortcut(event) {
     if (
       busy ||
@@ -36,30 +83,25 @@
     if (!event.repeat) format(command.marker);
   }
   async function format(marker) {
-    let start = editor.selectionStart,
-      end = editor.selectionEnd;
     const v = story.versions[lang];
-    const heading = marker === "## ";
-    if (heading) start = v.body.slice(0, start).lastIndexOf("\n") + 1;
-    const content =
-      v.body.slice(start, end) || (heading ? "Chapter title" : "text");
-    v.body =
-      v.body.slice(0, start) +
-      marker +
-      content +
-      (heading ? "" : marker) +
-      v.body.slice(end);
-    change();
+    const result = toggleFormat(
+      v.body,
+      editor.selectionStart,
+      editor.selectionEnd,
+      marker,
+    );
+    if (!result) return chooseBlock();
+    if (result.body !== v.body) {
+      v.body = result.body;
+      change();
+    }
     await tick();
     editor.focus();
-    editor.setSelectionRange(
-      start + marker.length,
-      start + marker.length + content.length,
-    );
+    editor.setSelectionRange(result.start, result.end);
   }
   let stories = $state([]),
     story = $state(null),
-    lang = $state("en"),
+    lang = $state("de"),
     page = $state("Library");
   let history = $state([]),
     query = $state(""),
@@ -76,8 +118,8 @@
   }));
   const title = (s) =>
     s.versions[lang].title ||
-    s.versions.en.title ||
     s.versions.de.title ||
+    s.versions.en.title ||
     "Untitled";
   const words = (t) => t.trim().split(/\s+/).filter(Boolean).length;
   const date = (t) => new Date(t).toLocaleString();
@@ -173,11 +215,7 @@
     story = $state.snapshot(s);
     init(story.versions);
     lang =
-      s.versions.en.title || s.versions.en.body
-        ? "en"
-        : s.versions.de.title || s.versions.de.body
-          ? "de"
-          : lang;
+      languages.find((l) => s.versions[l].title || s.versions[l].body) ?? "de";
     page = "Write";
     status = s.rev ? "Saved" : "New draft";
   }
@@ -209,6 +247,8 @@
   }
   function edition(withdraw = false) {
     action(async () => {
+      if (!withdraw)
+        for (const l of selected) validateBlocks(story.versions[l]);
       await api(withdraw ? "/withdraw" : "/edition", {
         id: story.id,
         rev: story.rev,
@@ -242,9 +282,9 @@
 />
 <div data-theme={dark ? "dark" : "light"}>
   <AppShell
-    brand="Tendstead"
-    appLabel="Stories"
-    pageTitle={page}
+    brand="Stories"
+    appLabel="tendstead"
+    pageTitle={mobile.current ? "Stories" : page}
     pathname={page === "Editions" ? "/editions" : "/library"}
     {destinations}
     mobilePrimaryIds={["Library", "Editions"]}
@@ -308,6 +348,7 @@
             </button>{/if}
         {/if}
       </div>
+      {#if mobile.current}<strong>{page}</strong>{/if}
       {#if !story}
         <ReaderPassword {api} />
         <p>
@@ -537,42 +578,93 @@
             oninput={change}
           />
           <details class="metadata">
-            <summary>Story details · ratings, tags and synopsis</summary>
-            <div class="grid">
-              {#each ["author", "genre", "tags", "summary"] as key}
-                <label>
-                  {key === "summary"
-                    ? "Synopsis"
-                    : key === "tags"
-                      ? "Tags, comma separated"
-                      : key === "author"
-                        ? "Author"
-                        : "Genre"}
-                  <input
-                    disabled={busy}
-                    maxlength="5000"
+            <summary>Story details · tags, kinks, warnings and ratings</summary>
+            {#key story.id + lang}
+              <Suggestions {v} {lang} {change} {busy} />
+              <div class="grid">
+                {#each ["author", "summary"] as key}
+                  <label>
+                    {key === "author" ? "Author" : "Synopsis"}
+                    <input
+                      disabled={busy}
+                      maxlength="5000"
+                      bind:value={v.meta[key]}
+                      oninput={change}
+                    />
+                  </label>
+                {/each}
+                {#each Object.entries( { genre: "Genre", tags: "Tags", kinks: "Kinks", warnings: "Content warnings" } ) as [key, label]}
+                  <Chips
+                    {label}
+                    {busy}
+                    {change}
                     bind:value={v.meta[key]}
-                    oninput={change}
+                    options={stories.flatMap((s) =>
+                      (s.versions[lang].meta?.[key] ?? "").split(","),
+                    )}
                   />
-                </label>
-              {/each}
-              {#each ["spice", "kink"] as key}
-                <label>
-                  {key === "spice" ? "🔥 Spice" : "💎 Kink"}
-                  <select
-                    disabled={busy}
-                    bind:value={v.meta[key]}
-                    onchange={change}
-                  >
-                    <option value="">Unrated</option>
-                    {#each [0, 1, 2, 3, 4, 5] as n}<option value={n}>
-                        {n} / 5
-                      </option>{/each}
-                  </select>
-                </label>
-              {/each}
-            </div>
+                {/each}
+                {#each ["spice", "kink"] as key}
+                  <label>
+                    {key === "spice" ? "🔥 Spice" : "💎 Kink"}
+                    <select
+                      disabled={busy}
+                      bind:value={v.meta[key]}
+                      onchange={change}
+                    >
+                      <option value="">Unrated</option>
+                      {#each [0, 1, 2, 3, 4, 5] as n}<option value={n}>
+                          {n} / 5
+                        </option>{/each}
+                    </select>
+                  </label>
+                {/each}
+              </div>
+            {/key}
           </details>
+          <dialog bind:this={blockDialog} aria-label="Kink block">
+            <form
+              onsubmit={(e) => {
+                e.preventDefault();
+                insertBlock();
+              }}
+            >
+              <h2>Kink block</h2>
+              <p>
+                Readers see this label in the overview and can open the passage
+                or skip it. The text is still in the page source.
+              </p>
+              <label for="block-label">Kink label</label>
+              <input
+                id="block-label"
+                list="block-options"
+                bind:value={blockLabel}
+                maxlength="120"
+                required
+                class="block-label"
+                placeholder="Choose or enter a label"
+              />
+              <datalist id="block-options">
+                {#each (v.meta.kinks ?? "")
+                  .split(",")
+                  .map((t) => t.trim())
+                  .filter(Boolean) as option}<option value={option}
+                  ></option>{/each}
+              </datalist>
+              {#if blockError}<p role="alert">{blockError}</p>{/if}
+              <div class="tools">
+                <button type="button" onclick={() => blockDialog.close()}>
+                  Cancel
+                </button><button
+                  type="submit"
+                  class="confirm"
+                  disabled={!blockLabel.trim()}
+                >
+                  Mark passage
+                </button>
+              </div>
+            </form>
+          </dialog>
           <div class="tools formats">
             {#each formats as command}
               <button
@@ -628,7 +720,7 @@
           <article class="reading" {lang}>
             {@html details(v)}
             <div class="prose">
-              {@html prose(v.body || "No text in this language yet.")}
+              {@html prose(v.body || "No text in this language yet.", lang)}
             </div>
           </article>
         {/if}
@@ -714,6 +806,12 @@
     height: 20px;
     flex-shrink: 0;
     accent-color: var(--ts-primary);
+  }
+  dialog .block-label {
+    width: 100%;
+    height: auto;
+    padding: 12px;
+    box-sizing: border-box;
   }
   dialog .tools {
     justify-content: end;

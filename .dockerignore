@@ -4,8 +4,11 @@
 !index.html
 !src/
 !src/*.svelte
-!src/main.js
+!src/*.js
 !deploy/
 !deploy/receive.py
 !Makefile
 !schema.sql
+
+!public/
+!public/book.svg

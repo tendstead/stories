@@ -177,3 +177,34 @@ test("long source splits without discarding separators", () => {
   assert.equal(chunks(text).join(""), text);
   assert.ok(chunks(text).every((part) => part.length <= 1800));
 });
+
+import { translate } from "./translations.js";
+import { render } from "./reader.js";
+import { validateBlocks } from "./editions.js";
+test("optional passages preserve boundaries, escaping and filters through translation", async () => {
+  const de = {
+    title: "Demo",
+    body: "Start\n:::kink Seide\n**A**\n\nB\n:::\nEnde",
+  };
+  const en = await translate(
+    { versions: { de } },
+    "en",
+    async ({ selection }) => {
+      assert.doesNotMatch(selection, /:::/);
+      return selection === "Seide" ? "Silk <img>" : selection;
+    },
+  );
+  const html = render({ versions: { en, de: { title: "", body: "" } } });
+  assert.match(html, /<details class="optional"><summary>💎 Silk &lt;img&gt;/);
+  assert.match(html, /<strong>A<\/strong>[\s\S]*B[\s\S]*<\/details>\s*<p>Ende/);
+  assert.equal(
+    JSON.parse(
+      decodeURIComponent(html.match(/story-details" content="([^"]+)/)[1]),
+    ).kinks,
+    "Silk <img>",
+  );
+  assert.throws(() => validateBlocks({ body: ":::kink Silk\nA" }));
+  assert.throws(() =>
+    validateBlocks({ body: ":::kink Silk\n:::kink Other\nA\n:::\n:::" }),
+  );
+});

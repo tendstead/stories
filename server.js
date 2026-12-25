@@ -2,8 +2,14 @@ import { localDatabase, postgresDatabase } from "./database.js";
 import { validPhrase } from "./passphrase.js";
 import { allowed, settings, asset, siteServer } from "./access.js";
 import { translations } from "./translations.js";
-import { suggest } from "./ai.js";
-import { publicMeta, snapshot, languages, complete } from "./editions.js";
+import { suggest, suggestDetails } from "./ai.js";
+import {
+  validateBlocks,
+  publicMeta,
+  snapshot,
+  languages,
+  complete,
+} from "./editions.js";
 import { render } from "./reader.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -191,6 +197,7 @@ export function app(file, publisher = null, config = {}, ai = {}) {
           "/publish",
           "/unpublish",
           "/suggest",
+          "/details",
           "/retry",
           "/reader-password",
         ].includes(path)
@@ -223,8 +230,15 @@ export function app(file, publisher = null, config = {}, ai = {}) {
           rotating = false;
         }
       }
-      if (path === "/suggest") {
-        if (
+      if (path === "/suggest" || path === "/details") {
+        if (path === "/details") {
+          if (
+            !languages.includes(input?.lang) ||
+            typeof input.body !== "string" ||
+            !input.body.trim()
+          )
+            return send(400, null);
+        } else if (
           ![input?.selection, input?.prompt].every(
             (x) => typeof x === "string" && x.trim() && x.length <= 16000,
           )
@@ -234,7 +248,12 @@ export function app(file, publisher = null, config = {}, ai = {}) {
         if (generating) return send(429, null);
         generating = true;
         try {
-          return send(200, await suggest(input, ai));
+          return send(
+            200,
+            path === "/details"
+              ? await suggestDetails(input, ai)
+              : await suggest(input, ai),
+          );
         } catch {
           return send(502, null);
         } finally {
@@ -327,7 +346,12 @@ export function app(file, publisher = null, config = {}, ai = {}) {
               .prepare("SELECT data FROM revisions WHERE id=? AND rev=?")
               .get(id, rev);
             try {
-              snapshot(JSON.parse(saved.data).versions, input.selected);
+              const selectedVersions = snapshot(
+                JSON.parse(saved.data).versions,
+                input.selected,
+              );
+              for (const lang of input.selected)
+                validateBlocks(selectedVersions[lang]);
             } catch {
               return send(400, null);
             }

@@ -11,6 +11,7 @@ WORKDIR /work
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY src src
+COPY public public
 COPY index.html reader.js editions.js passphrase.js vite.config.js ./
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 

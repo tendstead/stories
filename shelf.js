@@ -45,9 +45,15 @@ export function shelf(root, file, config = {}) {
               rows.push({
                 id,
                 title: decode(title),
+                info:
+                  html.match(
+                    /<meta name="story-details" content="([^"]*)">/,
+                  )?.[1] ?? "",
                 langs: [
                   ...html.matchAll(/<article class="reading" id="(en|de)"/g),
-                ].map((m) => m[1]),
+                ]
+                  .map((m) => m[1])
+                  .sort(),
                 date: statSync(name).mtimeMs,
                 ...db
                   .prepare(
