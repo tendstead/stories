@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stories · tendstead</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;padding:20px;background:#111314;color:#f5eee6;font:1rem/1.5 system-ui;color-scheme:dark}
+main{width:min(100%,390px);background:#191b1d;border:1px solid #39332e;border-radius:22px;padding:clamp(22px,6vw,36px);box-shadow:0 12px 42px #0003}
+header{display:flex;align-items:center;gap:14px;margin-bottom:28px}
+svg{width:50px}
+h1{font:700 2rem/1 Georgia,serif;color:#ffb448;margin:0}
+small{color:#cabcae}
+label{display:flex;align-items:center;gap:9px;font-size:.92rem}
+input,button{font:inherit;accent-color:#ffb448}
+input[type=password],button{padding:12px 14px;border-radius:12px;width:100%}
+input[type=password]{background:#111314;color:inherit;border:1px solid #69513a;margin:7px 0 16px}
+input[type=checkbox]{width:18px;height:18px;margin:0}
+button{color:#271905;background:#ffb448;border:none;font-weight:650;margin-top:22px;cursor:pointer}
+a{display:block;color:#ffbf65;text-align:center;margin-top:18px}
+:focus-visible{outline:2px solid #ffcc80;outline-offset:3px}
+[role=alert]{color:#ffb19a}
+</style>
+<main>
+<header>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <rect width="40" height="40" rx="11" fill="#6045a2"/>
+  <path fill="#d9cbff" d="M5 11q8-2 14 2v18q-6-4-14-2z"/>
+  <path fill="#fffaf0" d="M35 11q-8-2-14 2v18q6-4 14-2z"/>
+  <path fill="#ffb448" d="M26 9h5v12l-2.5-2-2.5 2z"/>
+</svg>
+<div><h1>Stories</h1><small>tendstead</small></div>
+</header>
+{{if .Logout}}
+<form method="post" action="/logout"><button>Abmelden</button><a href="/">Zurück zu den Geschichten</a></form>
+{{else}}
+<form method="post" action="/login?next={{.Next}}">
+<label for="password">Passwort</label>
+<input id="password" type="password" name="password" autocomplete="current-password" required>
+{{if .Error}}<div role="alert">{{.Error}}</div>{{end}}
+<label><input type="checkbox" name="remember" value="yes">30 Tage angemeldet bleiben</label>
+<small>Auf diesem Gerät, bis das Passwort geändert oder der Dienst neu gestartet wird.</small>
+<button>Weiterlesen</button>
+</form>
+{{end}}
+</main>
+</html>
