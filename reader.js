@@ -66,12 +66,12 @@ export function details(v) {
   return (
     "<h1>" +
     escape(v.title) +
-    '</h1><div class="facts">' +
+    '</h1><div class="story-meta"><div class="facts">' +
     [author, genre].filter(Boolean).map(escape).join(" · ") +
     '</div><div class="ratings">' +
     rating("Spice", spice, "🔥") +
     rating("Kink", kink, "💎") +
-    "</div>" +
+    '</div></div><div class="story-lists">' +
     [
       ["Tags", tags],
       ["Kinks", kinks],
@@ -79,7 +79,7 @@ export function details(v) {
     ]
       .map(([label, list]) =>
         list
-          ? "<div><small>" +
+          ? '<div class="story-group"><small>' +
             label +
             "</small> " +
             list
@@ -92,21 +92,27 @@ export function details(v) {
           : "",
       )
       .join("") +
+    "</div>" +
     (summary
       ? "<details><summary>Synopsis</summary>" + escape(summary) + "</details>"
       : "")
   );
 }
 export const style = `
-.reading{background:#181a1b;color:#f5eee6;overflow-wrap:anywhere;padding:clamp(16px,4vw,48px);font:clamp(1.12rem,2vw,1.3rem)/1.8 Georgia,serif;border-radius:20px;white-space:normal}
+.reading{background:#181a1b;color:#f5eee6;overflow-wrap:anywhere;padding:clamp(16px,3vw,32px);font:clamp(1.12rem,2vw,1.3rem)/1.8 Georgia,serif;border-radius:20px;white-space:normal}
 .reading :is(h1,h2,h3,h4,h5,h6,summary){color:#ffab32;line-height:1.2;break-after:avoid}
-.reading h1{font-size:clamp(2rem,5vw,3rem);margin:.3em 0}
+.reading h1{font-size:clamp(2rem,5vw,3rem);margin:0 0 .25em}
 .reading .heat{color:#ffaf95;border-bottom:2px solid #d76351}
 .reading mark{color:#fff3ce;background:#714317}
 .reading :is(.facts,.ratings,.tag,details){font:500 .92rem/1.65 system-ui;color:#e3d6c6}
-.reading .ratings{display:flex;gap:12px 24px;flex-wrap:wrap;margin:16px 0}
+.reading :is(.story-meta,.ratings,.story-lists,.story-group){display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;min-width:0}
+.reading :is(.facts,.ratings,.story-lists):empty{display:none}
+.reading .story-lists{margin-top:8px}
+.reading .story-group{gap:5px}
+.reading .story-group small{font:500 .85rem/1.4 system-ui;color:#d5c6b8;margin-right:2px}
+.reading .ratings b{white-space:nowrap}
 .ratings small{opacity:.3;font-size:inherit}
-.reading .tag{display:inline-block;border:1px solid #84562e;border-radius:20px;padding:2px 12px;margin:0 6px 6px 0}
+.reading .tag{display:inline-block;border:1px solid #84562e;border-radius:20px;padding:1px 9px;font-size:.86rem}
 .reading details{padding:16px 0;border-block:1px solid #554535;margin:1em 0;white-space:pre-wrap}
 .reading summary{cursor:pointer}
 .reading details.optional{font:inherit;color:inherit;white-space:normal;border:1px solid #84562e;border-radius:12px;padding:12px 16px}
@@ -134,12 +140,12 @@ export function render({ versions, machine }) {
 <title>${escape(versions[first].title)}</title>
 <style>${style}
 body{margin:auto;max-width:820px;background:#111314;color:#eee;font:1rem system-ui}
-nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:20px}
-a{color:#ffbf65}nav span{margin-right:auto}button{background:#292c30;color:inherit;padding:10px;border:1px solid #54483e;border-radius:12px;cursor:pointer}button[aria-pressed=true]{background:#874a12}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px}
+a{color:#ffbf65}nav a[href="/"]{margin-right:auto}button{background:#292c30;color:inherit;padding:10px;border:1px solid #54483e;border-radius:12px;cursor:pointer}button[aria-pressed=true]{background:#874a12}
 #translation{display:none}#translation:target{display:block}
 article{display:none}article:target,body:not(:has(article:target)) article:first-of-type{display:block}
 </style>
-<nav><span>TENDSTEAD / STORIES</span>${languages
+<nav>${languages
     .filter((l) => available.includes(l))
     .map(
       (l) =>

@@ -21,8 +21,8 @@
 
 <div data-theme="dark">
   <AppShell
-    brand="Tendstead"
-    appLabel="Stories"
+    brand="Stories"
+    appLabel="tendstead"
     pageTitle="Stories"
     pathname="/"
     destinations={[{ label: "Stories", id: "Stories", href: "/" }]}

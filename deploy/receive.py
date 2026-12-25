@@ -51,7 +51,7 @@ h1,a{color:#ffab32;font-family:Georgia,serif}
 a{display:block;padding:20px;margin:14px 0;border:1px solid #554535;border-radius:16px;
 background:#181a1b;overflow-wrap:anywhere;font-size:1.35rem;text-decoration:none}
 a:hover,a:focus{border-color:#ffab32}a[hidden]{display:none} input{font:inherit;background:#181a1b;color:inherit;padding:12px;border:1px solid #554535;border-radius:12px;width:100%;box-sizing:border-box}</style>
-<small>TENDSTEAD / STORIES</small><h1>Reading room</h1><input type="search" aria-label="Find a story" placeholder="Find a story…"><div id="filters"></div><script src="/actions.js" defer></script>"""
+<h1>Reading room</h1><input type="search" aria-label="Find a story" placeholder="Find a story…"><div id="filters"></div><script src="/actions.js" defer></script>"""
     replace(root / "index.html", (start + (body or "No published stories yet.") + "</html>").encode())
 
 

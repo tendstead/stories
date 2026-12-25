@@ -8,6 +8,8 @@
   import { prose, details } from "../reader.js";
   import { validateBlocks, languages, complete } from "../editions.js";
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  const mobile = new MediaQuery("(max-width: 767px)");
   let picker = $state(),
     editor = $state(),
     selected = $state([]);
@@ -285,9 +287,9 @@
 />
 <div data-theme={dark ? "dark" : "light"}>
   <AppShell
-    brand="Tendstead"
-    appLabel="Stories"
-    pageTitle={page}
+    brand="Stories"
+    appLabel="tendstead"
+    pageTitle={mobile.current ? "Stories" : page}
     pathname={page === "Editions" ? "/editions" : "/library"}
     {destinations}
     mobilePrimaryIds={["Library", "Editions"]}
@@ -351,6 +353,7 @@
             </button>{/if}
         {/if}
       </div>
+      {#if mobile.current}<strong>{page}</strong>{/if}
       {#if !story}
         <ReaderPassword {api} />
         <p>
