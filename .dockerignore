@@ -9,3 +9,6 @@
 !deploy/receive.py
 !Makefile
 !schema.sql
+
+!public/
+!public/book.svg
