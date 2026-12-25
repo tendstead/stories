@@ -1,4 +1,6 @@
 <script>
+  import Chips from "./Chips.svelte";
+  import Suggestions from "./Suggestions.svelte";
   import { AppShell } from "@tendstead/ui";
   import ReaderPassword from "./ReaderPassword.svelte";
   import Stats from "./Stats.svelte";
@@ -59,7 +61,7 @@
   }
   let stories = $state([]),
     story = $state(null),
-    lang = $state("en"),
+    lang = $state("de"),
     page = $state("Library");
   let history = $state([]),
     query = $state(""),
@@ -76,8 +78,8 @@
   }));
   const title = (s) =>
     s.versions[lang].title ||
-    s.versions.en.title ||
     s.versions.de.title ||
+    s.versions.en.title ||
     "Untitled";
   const words = (t) => t.trim().split(/\s+/).filter(Boolean).length;
   const date = (t) => new Date(t).toLocaleString();
@@ -173,11 +175,7 @@
     story = $state.snapshot(s);
     init(story.versions);
     lang =
-      s.versions.en.title || s.versions.en.body
-        ? "en"
-        : s.versions.de.title || s.versions.de.body
-          ? "de"
-          : lang;
+      languages.find((l) => s.versions[l].title || s.versions[l].body) ?? "de";
     page = "Write";
     status = s.rev ? "Saved" : "New draft";
   }
@@ -537,41 +535,49 @@
             oninput={change}
           />
           <details class="metadata">
-            <summary>Story details · ratings, tags and synopsis</summary>
-            <div class="grid">
-              {#each ["author", "genre", "tags", "summary"] as key}
-                <label>
-                  {key === "summary"
-                    ? "Synopsis"
-                    : key === "tags"
-                      ? "Tags, comma separated"
-                      : key === "author"
-                        ? "Author"
-                        : "Genre"}
-                  <input
-                    disabled={busy}
-                    maxlength="5000"
+            <summary>Story details · tags, kinks, warnings and ratings</summary>
+            {#key story.id + lang}
+              <Suggestions {v} {lang} {change} {busy} />
+              <div class="grid">
+                {#each ["author", "summary"] as key}
+                  <label>
+                    {key === "author" ? "Author" : "Synopsis"}
+                    <input
+                      disabled={busy}
+                      maxlength="5000"
+                      bind:value={v.meta[key]}
+                      oninput={change}
+                    />
+                  </label>
+                {/each}
+                {#each Object.entries( { genre: "Genre", tags: "Tags", kinks: "Kinks", warnings: "Content warnings" } ) as [key, label]}
+                  <Chips
+                    {label}
+                    {busy}
+                    {change}
                     bind:value={v.meta[key]}
-                    oninput={change}
+                    options={stories.flatMap((s) =>
+                      (s.versions[lang].meta?.[key] ?? "").split(","),
+                    )}
                   />
-                </label>
-              {/each}
-              {#each ["spice", "kink"] as key}
-                <label>
-                  {key === "spice" ? "🔥 Spice" : "💎 Kink"}
-                  <select
-                    disabled={busy}
-                    bind:value={v.meta[key]}
-                    onchange={change}
-                  >
-                    <option value="">Unrated</option>
-                    {#each [0, 1, 2, 3, 4, 5] as n}<option value={n}>
-                        {n} / 5
-                      </option>{/each}
-                  </select>
-                </label>
-              {/each}
-            </div>
+                {/each}
+                {#each ["spice", "kink"] as key}
+                  <label>
+                    {key === "spice" ? "🔥 Spice" : "💎 Kink"}
+                    <select
+                      disabled={busy}
+                      bind:value={v.meta[key]}
+                      onchange={change}
+                    >
+                      <option value="">Unrated</option>
+                      {#each [0, 1, 2, 3, 4, 5] as n}<option value={n}>
+                          {n} / 5
+                        </option>{/each}
+                    </select>
+                  </label>
+                {/each}
+              </div>
+            {/key}
           </details>
           <div class="tools formats">
             {#each formats as command}

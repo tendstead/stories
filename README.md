@@ -34,13 +34,19 @@ Save edition freezes selected complete languages. Open Editions, check the previ
 
 The reader index lists published titles, languages and vote counts. Use your browser’s bookmark feature to save a story URL. Each vote uses a separate random browser token per story, hashed on the server. Tap again to remove a vote. Clearing storage permits another vote. Votes are informal feedback, not verified unique people. No public comment box is provided.
 
+## Story details
+
+New drafts open in German. English-only drafts open in English. Use Enter, comma or focus change to add genres, tags, kinks or content warnings. Suggestions come from saved stories in the same language. Published lists and ratings appear on the reader. Filters operate in the browser. For existing Pi installations update both receive.py and actions.js and republish older editions to include searchable metadata.
+
+Under Story details, choose **Suggest title and details** to send the current language’s full text to the configured model in a single request. Very long stories may exceed its context window. Comments, other drafts and the other language are excluded. Review each suggestion or fill empty fields together. Check warnings manually before publishing.
+
 ## Optional local inference
 
 Set AI_PROVIDER to llama (llama.cpp) or ollama, AI_URL to the trusted model server base URL reachable from the editor container, AI_MODEL to the served model ID and optionally AI_TOKEN to a bearer token. Restart with `docker compose up -d`. The app adds /v1/chat/completions or /api/chat to the base URL. Use a protected network or HTTPS. Leaving AI_PROVIDER blank disables inference.
 
 When configured, publishing one selected language queues a reader-only translation into the other. Select both human versions to skip inference. The original goes live first. The editor service retries failed work every 15 minutes even when your browser is closed. Open Editions and choose a story for status or a manual retry. Replacing or withdrawing a publication supersedes its queue entry. The editor database caches translated sections across retries and republication. It keeps the original drafts and downloaded HTML independent of machine translations.
 
-The configured model receives the published title, text, genre, tags and synopsis in sections. Ratings and author are copied. Readers see a confirmation before switching to the labeled machine translation. Translation quality and Markdown fidelity depend on the model. Reader requests never contact the model.
+The configured model receives the published title, text, genre, tags, kinks, content warnings and synopsis in sections. Ratings and author are copied. Readers see a confirmation before switching to the labeled machine translation. Translation quality and Markdown fidelity depend on the model. Reader requests never contact the model.
 
 ## Editor-only view history
 

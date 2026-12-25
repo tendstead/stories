@@ -1,4 +1,4 @@
-export const languages = ["en", "de"];
+export const languages = ["de", "en"];
 
 export function complete(versions, lang) {
   return Boolean(versions[lang]?.title.trim() && versions[lang]?.body.trim());
@@ -32,7 +32,16 @@ export function snapshot(versions, selected) {
 export function publicMeta(meta) {
   if (!meta) return {};
   const result = {};
-  for (const key of ["genre", "author", "tags", "summary", "spice", "kink"]) {
+  for (const key of [
+    "genre",
+    "author",
+    "tags",
+    "kinks",
+    "warnings",
+    "summary",
+    "spice",
+    "kink",
+  ]) {
     const value = meta[key];
     if (value == null || value === "") continue;
     if (["spice", "kink"].includes(key)) {

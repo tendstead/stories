@@ -1,8 +1,7 @@
 <script>
   import { AppShell } from "@tendstead/ui";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   let rows = $state([]),
-    query = $state(""),
     message = $state("Loading…");
   onMount(async () => {
     try {
@@ -10,6 +9,10 @@
       if (!r.ok) throw Error();
       rows = await r.json();
       message = "";
+      await tick();
+      const script = document.createElement("script");
+      script.src = "/actions.js";
+      document.head.append(script);
     } catch {
       message = "Unable to load stories. Reload to try again.";
     }
@@ -31,18 +34,16 @@
         type="search"
         aria-label="Find a story"
         placeholder="Find a story…"
-        bind:value={query}
       />
-      {#each rows.filter((s) => s.title
-          .toLowerCase()
-          .includes(query.toLowerCase())) as s}
-        <a href={"/" + s.id + "/index.html"}>
+      <div id="filters"></div>
+      {#each rows as s}
+        <a data-story={s.info} href={"/" + s.id + "/index.html"}>
           <strong>{s.title}</strong><small>
             {s.langs.join(" · ").toUpperCase()}　 ↑ {s.up}　↓ {s.down}
           </small>
         </a>
       {:else}<p>
-          {message || (query ? "No matches" : "No published stories yet.")}
+          {message || "No published stories yet."}
         </p>{/each}
     </section>
   </AppShell>
@@ -74,6 +75,9 @@
     padding: 20px;
     text-decoration: none;
     overflow-wrap: anywhere;
+  }
+  a:global([hidden]) {
+    display: none;
   }
   a:hover {
     border-color: #ffab32;

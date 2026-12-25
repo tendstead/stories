@@ -13,7 +13,8 @@ import {createServer} from "node:http";
 import {postgresDatabase} from "./database.js";
 import {app} from "./server.js";
 const id=crypto.randomUUID();
-const model=createServer((req,res)=>res.end(JSON.stringify({choices:[{message:{content:"Blumen"}}]})));
+let offline=true;
+const model=createServer((req,res)=>offline?res.writeHead(503).end():res.end(JSON.stringify({choices:[{message:{content:"Blumen"}}]})));
 await new Promise(r=>model.listen(0,"127.0.0.1",r));
 let html;
 async function start(){
@@ -37,7 +38,19 @@ assert.equal(await request("/api",{...draft,rev:1}),2);
 await request("/edition",{id,rev:2,selected:["en"]});
 const current=async()=> (await request("/editions"))[0];
 await request("/publish",await current());
-for(let i=0;i<100 && (await current()).translation?.state!=="ready";i++)await new Promise(r=>setTimeout(r,50));
+async function waitFor(test){
+ for(let i=0;i<200;i++){
+  if(test((await current()).translation))return;
+  await new Promise(r=>setTimeout(r,50));
+ }
+ assert.fail("Translation state timed out");
+}
+await waitFor(job=>job?.state==="pending" && job.due>Date.now());
+offline=false;
+await request("/retry",await current());
+await waitFor(job=>job?.state==="ready");
+assert.match(html, /<article class="reading" id="en"/);
+assert.ok(html.indexOf('id="en"')<html.indexOf('id="de"'));
 assert.match(html,/Blumen/);assert.doesNotMatch(html,/private/);
 await new Promise(r=>server.close(r));
 server=await start();

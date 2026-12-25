@@ -42,8 +42,12 @@ export async function translate(edition, to, request) {
     return output.join("");
   }
   const meta = { ...v.meta };
-  for (const key of ["summary", "genre", "tags"])
-    if (meta[key]) meta[key] = await field(meta[key], key);
+  for (const key of ["summary", "genre", "tags", "kinks", "warnings"])
+    if (meta[key])
+      meta[key] = await field(
+        meta[key],
+        key === "summary" ? key : key + " list (keep comma separators)",
+      );
   return {
     title: await field(v.title, "title"),
     body: await field(v.body, "passage"),
@@ -134,11 +138,13 @@ export function translations(db, publisher, ai, transfers) {
   async function retry(id, hash) {
     if (!enabled || running === id || (await lookup(id))?.hash !== hash)
       return false;
-    const changed = await db
-      .prepare(
-        "UPDATE translations SET due=? WHERE id=? AND target=? AND due IS NOT NULL",
-      )
-      .run(Date.now(), id, target).changes;
+    const changed = (
+      await db
+        .prepare(
+          "UPDATE translations SET due=? WHERE id=? AND target=? AND due IS NOT NULL",
+        )
+        .run(Date.now(), id, target)
+    ).changes;
     schedule();
     return Boolean(changed);
   }

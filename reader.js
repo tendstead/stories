@@ -1,3 +1,4 @@
+import { languages, publicMeta } from "./editions.js";
 import MarkdownIt from "markdown-it";
 const md = new MarkdownIt("zero", { html: false, breaks: true }).enable([
   "heading",
@@ -29,7 +30,8 @@ md.renderer.rules.text = (tokens, i) =>
   );
 export const prose = (text) => md.render(text);
 export function details(v) {
-  const { author, genre, summary, tags, spice, kink } = v.meta ?? {};
+  const { author, genre, summary, tags, kinks, warnings, spice, kink } =
+    v.meta ?? {};
   const rating = (name, n, icon) =>
     n == null || n === ""
       ? ""
@@ -51,11 +53,25 @@ export function details(v) {
     rating("Spice", spice, "🔥") +
     rating("Kink", kink, "💎") +
     "</div>" +
-    (tags || "")
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .map((t) => '<span class="tag">' + escape(t) + "</span>")
+    [
+      ["Tags", tags],
+      ["Kinks", kinks],
+      ["Content warnings", warnings],
+    ]
+      .map(([label, list]) =>
+        list
+          ? "<div><small>" +
+            label +
+            "</small> " +
+            list
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean)
+              .map((t) => '<span class="tag">' + escape(t) + "</span>")
+              .join("") +
+            "</div>"
+          : "",
+      )
       .join("") +
     (summary
       ? "<details><summary>Synopsis</summary>" + escape(summary) + "</details>"
@@ -77,7 +93,7 @@ export const style = `
 @media print{.reading,.reading *{background:white!important;color:black!important}nav{display:none!important}}
 `;
 export function render({ versions, machine }) {
-  const available = ["en", "de"].filter(
+  const available = languages.filter(
     (l) => versions[l].title.trim() && versions[l].body.trim(),
   );
   if (!available.length) throw Error("Incomplete edition");
@@ -91,6 +107,7 @@ export function render({ versions, machine }) {
     : "";
   return `<!doctype html><html lang="${first}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="story-details" content="${encodeURIComponent(JSON.stringify(publicMeta(versions[first].meta).meta ?? {}))}">
 <title>${escape(versions[first].title)}</title>
 <style>${style}
 body{margin:auto;max-width:820px;background:#111314;color:#eee;font:1rem system-ui}
@@ -99,8 +116,19 @@ a{color:#ffbf65}nav span{margin-right:auto}button{background:#292c30;color:inher
 #translation{display:none}#translation:target{display:block}
 article{display:none}article:target,body:not(:has(article:target)) article:first-of-type{display:block}
 </style>
-<nav><span>TENDSTEAD / STORIES</span>${available.map((l) => `<a href="#${machine === l ? "translation" : l}">${l.toUpperCase()}${machine === l ? (german ? " · KI" : " · AI") : ""}</a>`).join("")}</nav>
+<nav><span>TENDSTEAD / STORIES</span>${languages
+    .filter((l) => available.includes(l))
+    .map(
+      (l) =>
+        `<a href="#${machine === l ? "translation" : l}">${l.toUpperCase()}${machine === l ? (german ? " · KI" : " · AI") : ""}</a>`,
+    )
+    .join("")}</nav>
 ${notice}
-${available.map((l) => `<article class="reading" id="${l}" lang="${l}">${machine === l ? `<span class="tag">${label}</span>` : ""}${details(versions[l])}<div class="prose">${prose(versions[l].body)}</div></article>`).join("")}
+${available
+  .map(
+    (l) =>
+      `<article class="reading" id="${l}" lang="${l}">${machine === l ? `<span class="tag">${label}</span>` : ""}${details(versions[l])}<div class="prose">${prose(versions[l].body)}</div></article>`,
+  )
+  .join("")}
 </html>`;
 }
