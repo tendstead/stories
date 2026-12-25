@@ -90,6 +90,12 @@ def receive(root, admin=False):
     request = json.loads(raw)
     if admin and request["operation"] == "password":
         return password_update(request["password"], Path("/var/lib/stories-auth/readers"))
+    if admin and request["operation"] == "feedback_batch":
+        ids = request["ids"]
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 32 or
+                not all(isinstance(i, str) and re.fullmatch(r"[a-f0-9-]{36}", i) for i in ids)):
+            raise ValueError("Invalid feedback batch")
+        return json.dumps({i: json.loads(feedback(i)) for i in ids})
     slug = request["id"]
     if not re.fullmatch(r"[a-f0-9-]{36}", slug):
         raise ValueError("Invalid story ID")

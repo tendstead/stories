@@ -37,6 +37,7 @@ export async function postgresDatabase(env) {
       "publications",
       "translations",
       "translated_parts",
+      "feedback_cache",
     ])
       await pool.query("SELECT * FROM " + table + " LIMIT 0");
   } catch (e) {

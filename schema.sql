@@ -17,3 +17,7 @@ CREATE TABLE IF NOT EXISTS translations (
 CREATE TABLE IF NOT EXISTS translated_parts (
  key TEXT PRIMARY KEY, result TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS feedback_cache (
+ id TEXT NOT NULL, target TEXT NOT NULL, saved BIGINT NOT NULL, data TEXT NOT NULL,
+ PRIMARY KEY (id, target)
+);

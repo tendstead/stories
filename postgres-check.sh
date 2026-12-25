@@ -16,10 +16,17 @@ const id=crypto.randomUUID();
 let offline=true;
 const model=createServer((req,res)=>offline?res.writeHead(503).end():res.end(JSON.stringify({choices:[{message:{content:"Blumen"}}]})));
 await new Promise(r=>model.listen(0,"127.0.0.1",r));
-let html;
+let html,feedbackCalls=0,piOffline=false;
 async function start(){
  const db=await postgresDatabase(process.env);
- const server=app(db,{target:"local",async transfer(payload){html=payload.html}}, {},{AI_URL:"http://127.0.0.1:"+model.address().port,AI_PROVIDER:"llama",AI_MODEL:"test"});
+ const server=app(db,{target:"local",pi:true,async transfer(payload){
+   if(payload.operation==="feedback_batch"){
+    feedbackCalls++;
+    if(piOffline)throw Error("offline");
+    return {[id]:{up:3,down:1,views:[{hour:3600000,count:5,extra:"private"}]}};
+   }
+   html=payload.html;
+ }}, {},{AI_URL:"http://127.0.0.1:"+model.address().port,AI_PROVIDER:"llama",AI_MODEL:"test"});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  return server;
 }
@@ -52,9 +59,16 @@ await waitFor(job=>job?.state==="ready");
 assert.match(html, /<article class="reading" id="en"/);
 assert.ok(html.indexOf('id="en"')<html.indexOf('id="de"'));
 assert.match(html,/Blumen/);assert.doesNotMatch(html,/private/);
+const cached=await request("/feedback/"+id);
+assert.deepEqual(cached.views,[{hour:3600000,count:5}]);
+assert.equal(cached.up,3);
+assert.equal(feedbackCalls,1);
+piOffline=true;
 await new Promise(r=>server.close(r));
 server=await start();
 assert.equal((await request("/api/"+id)).length,2);
+assert.deepEqual(await request("/feedback/"+id),cached);
+assert.equal(feedbackCalls,2);
 assert.equal((await request("/api"))[0].versions.en.comments[0].text,"private");
 assert.equal((await current()).translation.state,"ready");
 assert.equal(typeof (await current()).saved,"number");
