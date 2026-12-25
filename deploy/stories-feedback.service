@@ -1,0 +1,25 @@
+[Unit]
+Description=Stories anonymous feedback
+After=local-fs.target
+
+[Service]
+User=stories-feedback
+Group=www-data
+RuntimeDirectory=stories-feedback
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 -I /usr/local/lib/stories/feedback.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/stories-feedback
+InaccessiblePaths=/etc/stories /var/lib/stories-auth
+CapabilityBoundingSet=
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

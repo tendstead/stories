@@ -12,6 +12,7 @@ check-local: fmt-check
 check:
 	docker build --target checks --progress plain .
 app-check: check build
+	bash postgres-check.sh
 build:
 	docker build -t stories:local .
 up:

@@ -1,5 +1,6 @@
 <script>
   import { AppShell } from "@tendstead/ui";
+  import ReaderPassword from "./ReaderPassword.svelte";
   import Stats from "./Stats.svelte";
   import Notes from "./Notes.svelte";
   import { prose, details } from "../reader.js";
@@ -308,6 +309,7 @@
         {/if}
       </div>
       {#if !story}
+        <ReaderPassword {api} />
         <p>
           {page === "Library"
             ? "Private drafts and translations"

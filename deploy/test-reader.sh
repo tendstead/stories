@@ -27,7 +27,7 @@ fastcgi_temp_path $tmp/fcgi;
 uwsgi_temp_path $tmp/uwsgi;
 scgi_temp_path $tmp/scgi;
 END
-sed -e "s|/etc/stories|$tmp|g;s|/srv/stories|$tmp/root|g;s|listen 443|listen 127.0.0.1:18443|" "$here/reader.conf" >>nginx.conf
+sed -e "s|/var/lib/stories-auth|$tmp|g;s|/etc/stories|$tmp|g;s|/srv/stories|$tmp/root|g;s|listen 443|listen 127.0.0.1:18443|" "$here/reader.conf" >>nginx.conf
 echo '}' >>nginx.conf
 "${NGINX_BIN:-nginx}" -p "$tmp" -e stderr -c "$tmp/nginx.conf" -g 'daemon off;' &
 pid=$!

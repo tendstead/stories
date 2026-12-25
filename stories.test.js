@@ -426,3 +426,115 @@ test("container startup requires authentication and locks all routes", async (t)
     );
   }
 });
+
+test("Pi editor rotates shared access explicitly and displays only aggregate feedback", async (t) => {
+  const id = crypto.randomUUID();
+  const operations = [];
+  const secret = "Äpfel über sieben Brücken 🌙";
+  const service = app(":memory:", {
+    pi: true,
+    target: "https://reader.example.org",
+    async transfer(payload) {
+      operations.push(payload.operation);
+      if (payload.operation === "password") {
+        assert.equal(payload.password, secret);
+        return;
+      }
+      assert.deepEqual(payload, { operation: "feedback", id });
+      return {
+        up: 3,
+        down: 1,
+        views: [{ hour: 3600000, count: 8 }],
+        extra: "private",
+      };
+    },
+  });
+  const url = await listen(t, service);
+  const post = (route, data, origin = url) =>
+    fetch(url + route, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  assert.equal(
+    (
+      await post(
+        "/reader-password",
+        { password: secret },
+        "https://example.org",
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await post("/reader-password", { password: "short" })).status,
+    400,
+  );
+  assert.equal((await fetch(url + "/feedback/" + id)).status, 404);
+  assert.equal(operations.length, 0);
+  const versions = {
+    en: { title: "Mock story", body: "Words" },
+    de: { title: "", body: "" },
+  };
+  assert.ok((await post("/api", { id, versions, rev: 0 })).ok);
+  assert.ok((await post("/edition", { id, rev: 1, selected: ["en"] })).ok);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+  });
+  t.after(() => browser.close());
+  const p = await browser.newPage({ viewport: { width: 375, height: 720 } });
+  p.setDefaultTimeout(4000);
+  await p.goto(url);
+  await p.getByText("Reader password", { exact: true }).click();
+  await p.getByText("Generate passphrase").click();
+  const field = p.getByLabel("New reader password");
+  const phrase = await field.inputValue();
+  assert.equal(phrase.split(" ").length, 7);
+  assert.equal(
+    await p.getByLabel("Confirm reader password").inputValue(),
+    phrase,
+  );
+  assert.equal(await field.getAttribute("type"), "text");
+  await p.getByText("Hide password").click();
+  assert.equal(await field.getAttribute("type"), "password");
+  await field.fill(secret);
+  await p.getByLabel("Confirm reader password").fill("mismatch");
+  const submit = p.getByText("Update reader password", { exact: true });
+  assert.ok(await submit.isDisabled());
+  await p.getByLabel("Confirm reader password").fill(secret);
+  await submit.click();
+  await p.getByText("Gutenberg reader password updated.").waitFor();
+  assert.deepEqual(operations, ["password"]);
+  await p
+    .getByText("Editions", { exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await p.getByText("Mock story", { exact: true }).first().click();
+  await p.getByText(/3 upvotes/).waitFor();
+  await p.getByText(/8 views/).waitFor();
+  assert.ok(!(await (await fetch(url + "/api")).text()).includes(secret));
+  assert.ok(
+    !(await (await fetch(url + "/feedback/" + id)).text()).includes("private"),
+  );
+});
+
+import { validPhrase, generatePhrase } from "./passphrase.js";
+test("passphrase limits count Unicode code points", () => {
+  for (const value of [
+    "a".repeat(12),
+    "ä".repeat(128),
+    "🌙".repeat(127) + "A",
+    generatePhrase(),
+  ])
+    assert.ok(validPhrase(value));
+  for (const value of [
+    " ".repeat(20),
+    "🌙".repeat(11),
+    "a".repeat(129),
+    "x".repeat(12) + "\n",
+    "🌙".repeat(128),
+    null,
+  ])
+    assert.ok(!validPhrase(value));
+});

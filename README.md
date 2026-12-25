@@ -11,10 +11,10 @@ EDITOR_ORIGIN=https://write.example.org
 READER_ORIGIN=https://read.example.org
 EDITOR_PASSWORD=
 READER_PASSWORD=
-STORIES_VERSION=0.2.0
+STORIES_VERSION=0.3.0
 ```
 
-Run `docker compose pull && docker compose up -d`. For a source build, clone this repository, run `make build`, then `docker tag stories:local ghcr.io/tendstead/stories:0.2.0` and `docker compose up -d --pull never`.
+Run `docker compose pull && docker compose up -d`. For a source build, clone this repository, run `make build`, then `docker tag stories:local ghcr.io/tendstead/stories:0.3.0` and `docker compose up -d --pull never`.
 
 * Proxy the editor origin to loopback port 4179. Keep it private on your LAN or VPN. Sign in as **editor**.
 * Proxy the reader origin to loopback port 4180. Sign in as **reader**. Everyone with this password sees every published story.
@@ -44,7 +44,7 @@ The configured model receives the published title, text, genre, tags and synopsi
 
 ## Editor-only view history
 
-Open Editions, select a story and expand the view count. Each successful story page request adds one to that story’s hourly count, including reloads. Known prefetch requests are skipped. The counter stores only the story ID, UTC hour and count. The editor displays local time and mounts this database read-only. The reader has no statistics endpoint. Keep proxy access logs disabled if you want to avoid separate identifying logs. The standalone Pi nginx target has no view counter.
+Open Editions, select a story and expand the view count. Each successful story page request adds one to that story’s hourly count, including reloads. Known prefetch requests are skipped. The counter stores only the story ID, UTC hour and count. The editor displays local time and mounts this database read-only. The reader has no statistics endpoint. Keep proxy access logs disabled if you want to avoid separate identifying logs. On the Pi, a successful JavaScript view request counts as a page open. The editor retrieves hourly totals and aggregate votes over SSH when an edition opens, then every minute while visible.
 
 ## Selection prompts
 
@@ -58,8 +58,20 @@ For private loopback development run `npm run build && STORIES_PUBLISH=local npm
 
 ## Optional static Pi target
 
-The deploy directory contains a separate experimental Pi 1 bootstrap and static nginx reader. The boot image enables administrative SSH only. Provision TLS, reader passwords and a dedicated restricted upload user separately. The upload key must be restricted to the receive.py forced command with no forwarding or shell and pinned host keys. Set STORIES_PUBLISH=pi and STORIES_ORIGIN to the HTTPS reader origin, with upload_key and known_hosts in the editor data directory. The SSH target is stories-upload@gutenberg.local. Allow this account in sshd after provisioning. The static target rebuilds its index on each publish and withdrawal. Search, votes and view statistics require the NAS reader.
+The deploy directory contains a separate experimental Pi 1 bootstrap and static nginx reader. The boot image enables administrative SSH only. Provision TLS, reader passwords and a dedicated restricted upload user separately. The upload key must be restricted to the receive.py forced command with no forwarding or shell and pinned host keys. Set STORIES_PUBLISH=pi and STORIES_ORIGIN to the HTTPS reader origin, with upload_key and known_hosts in the editor data directory. The SSH target is stories-upload@gutenberg.local. Allow this account in sshd after provisioning. The static target rebuilds its index on each publish and withdrawal. Use deploy/stories-feedback.service with deploy/feedback.py for the Pi reader. Install feedback.py and actions.js under /usr/local/lib/stories. The service runs as stories-feedback with group www-data. Create a setgid directory /var/lib/stories-feedback owned by stories-feedback:stories-upload with mode 2750. The upload account reads the aggregate statistics through the forced receiver. Keep this database outside the web root and include it in private backups. The feedback process uses a Unix socket and nginx enforces authentication.
+
+Use a separate setgid directory /var/lib/stories-auth owned by stories-upload:www-data with mode 2750. Initialize readers there with a reader account and a salted crypt hash, mode 0640. The editor’s Reader password dialog replaces that file over SSH through the same forced command. This grants the publishing key authority to rotate reader access. Passphrases accept 12–128 Unicode characters including spaces (511 UTF-8 bytes maximum). The optional seven-word generator runs in the browser. The Pi uses system libcrypt to hash the exact UTF-8 bytes. Store the new password separately. Changing it does not change editor credentials or revoke downloaded pages.
 
 ## Direct LAN HTTPS
 
 For a standalone installation set both TLS_CERT_FILE and TLS_KEY_FILE to read-only mounted PEM paths in each service. Use a certificate covering the host in SITE_ORIGIN, include the exposed port in that origin, and bind the published port only to the intended LAN address. The runtime user (UID 1000) needs read access to these files and write access to its data directory. When these variables are absent, use TLS termination at the reverse proxy as described above. For Pi publishing, map gutenberg.local to a reserved LAN address with extra_hosts if multicast DNS is unavailable inside Docker.
+
+## PostgreSQL editor storage
+
+The editor supports a dedicated PostgreSQL database on an existing private Docker network. Apply schema.sql to the empty database as its administrator. Restrict database CONNECT and schema USAGE to the application role and administrators. Grant SELECT and INSERT on revisions, SELECT, INSERT and UPDATE on translated_parts, and SELECT, INSERT, UPDATE and DELETE on editions, publications and translations. The runtime needs no DDL privileges.
+
+Set STORIES_DB=postgres, PGHOST, PGPORT (default 5432), PGDATABASE, PGUSER and PGPASSWORD_FILE (a read-only password mount). Keep the data directory for the publisher’s SSH key and known_hosts. Run one editor replica. A configured PostgreSQL backend fails startup if unavailable. The reader keeps its independent SQLite feedback database.
+
+Existing SQLite installations are not automatically imported. Stop writes, take a consistent snapshot, and transfer and verify any populated tables before switching. Keep the original file offline for rollback. After new writes, restoring an old SQLite snapshot alone would lose changes. Include the PostgreSQL database in ongoing backups.
+
+Run make app-check to exercise a disposable PostgreSQL 18 instance, synthetic concurrent saves, translations, persistence across editor restarts and withdrawal.

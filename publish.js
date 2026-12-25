@@ -57,6 +57,7 @@ export function destination(dir, mode = "off", origin = "") {
   } else throw Error("Unknown publisher mode");
   return {
     target,
+    pi: mode === "pi",
     transfer(payload) {
       return new Promise((resolve, reject) => {
         const child = spawn(cmd, args, {
@@ -69,11 +70,23 @@ export function destination(dir, mode = "off", origin = "") {
         child.stdin.on("error", reject);
         child.stdout.on("data", (data) => {
           ack += data;
-          if (ack.length > 128) child.kill("SIGKILL");
+          if (ack.length > (payload.operation === "feedback" ? 4000000 : 128))
+            child.kill("SIGKILL");
         });
         child.on("close", (code) => {
+          if (code === 0 && payload.operation === "feedback") {
+            try {
+              return resolve(JSON.parse(ack));
+            } catch {
+              return reject(Error("Invalid statistics"));
+            }
+          }
           const expected =
-            payload.operation === "withdraw" ? "removed" : payload.digest;
+            payload.operation === "password"
+              ? "updated"
+              : payload.operation === "withdraw"
+                ? "removed"
+                : payload.digest;
           if (code === 0 && ack.trim() === expected) resolve();
           else reject(Error("Missing publication acknowledgement"));
         });

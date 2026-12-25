@@ -54,8 +54,6 @@ export async function translate(edition, to, request) {
 export function translations(db, publisher, ai, transfers) {
   const target = publisher?.target ?? "";
   const enabled = Boolean(ai.AI_PROVIDER && ai.AI_MODEL && ai.AI_URL);
-  db.exec(`CREATE TABLE IF NOT EXISTS translations(id TEXT,target TEXT,hash TEXT,lang TEXT,source TEXT,due INTEGER,PRIMARY KEY(id,target));
- CREATE TABLE IF NOT EXISTS translated_parts(key TEXT PRIMARY KEY,result TEXT)`);
   let timer,
     running,
     closed = false;
@@ -63,8 +61,8 @@ export function translations(db, publisher, ai, transfers) {
     db
       .prepare("SELECT hash,lang,due FROM translations WHERE id=? AND target=?")
       .get(id, target);
-  function status(id) {
-    const job = lookup(id);
+  async function status(id) {
+    const job = await lookup(id);
     return job
       ? {
           ...job,
@@ -77,38 +75,66 @@ export function translations(db, publisher, ai, transfers) {
         }
       : null;
   }
-  function cancel(id) {
-    db.prepare("DELETE FROM translations WHERE id=? AND target=?").run(
-      id,
-      target,
-    );
+  async function cancel(id) {
+    await db
+      .prepare("DELETE FROM translations WHERE id=? AND target=?")
+      .run(id, target);
   }
+  let active = false,
+    generation = 0;
   function schedule() {
+    const ticket = ++generation;
     clearTimeout(timer);
-    if (closed || running || !enabled || !publisher) return;
-    const next = db
-      .prepare("SELECT min(due) due FROM translations WHERE target=?")
-      .get(target).due;
-    if (next !== null)
-      timer = setTimeout(work, Math.max(0, next - Date.now())).unref();
+    if (closed || active || !enabled || !publisher) return;
+    function start(delay) {
+      if (ticket !== generation || closed) return;
+      timer = setTimeout(
+        async () => {
+          if (active || closed) return;
+          active = true;
+          let failed = false;
+          try {
+            await work();
+          } catch {
+            failed = true;
+          } finally {
+            active = false;
+            running = null;
+            if (!closed) {
+              if (failed) startAfterFailure();
+              else schedule();
+            }
+          }
+        },
+        Math.max(0, delay),
+      ).unref();
+    }
+    async function plan() {
+      const row = await db
+        .prepare("SELECT min(due) due FROM translations WHERE target=?")
+        .get(target);
+      if (row.due !== null) start(row.due - Date.now());
+    }
+    plan().catch(() => start(30000));
   }
-  function enqueue(edition, hash) {
+  function startAfterFailure() {
+    timer = setTimeout(schedule, 30000).unref();
+  }
+  async function enqueue(edition, hash) {
     if (!enabled) return;
     const lang = languages.find((l) => !complete(edition.versions, l));
     if (!lang) return;
-    db.prepare("INSERT OR REPLACE INTO translations VALUES(?,?,?,?,?,?)").run(
-      edition.id,
-      target,
-      hash,
-      lang,
-      JSON.stringify(edition),
-      Date.now(),
-    );
+    await db
+      .prepare(
+        "INSERT INTO translations(id,target,hash,lang,source,due) VALUES(?,?,?,?,?,?) ON CONFLICT(id,target) DO UPDATE SET hash=excluded.hash,lang=excluded.lang,source=excluded.source,due=excluded.due",
+      )
+      .run(edition.id, target, hash, lang, JSON.stringify(edition), Date.now());
     schedule();
   }
-  function retry(id, hash) {
-    if (!enabled || running === id || lookup(id)?.hash !== hash) return false;
-    const changed = db
+  async function retry(id, hash) {
+    if (!enabled || running === id || (await lookup(id))?.hash !== hash)
+      return false;
+    const changed = await db
       .prepare(
         "UPDATE translations SET due=? WHERE id=? AND target=? AND due IS NOT NULL",
       )
@@ -117,34 +143,38 @@ export function translations(db, publisher, ai, transfers) {
     return Boolean(changed);
   }
   async function work() {
-    const job = db
+    const job = await db
       .prepare(
         "SELECT * FROM translations WHERE target=? AND due<=? ORDER BY due LIMIT 1",
       )
       .get(target, Date.now());
-    if (!job) return schedule();
+    if (!job || closed) return;
     const { id, hash, lang } = job;
     running = id;
-    const valid = () =>
-      !closed && lookup(id)?.hash === hash && !transfers.has(id);
+    const valid = async () =>
+      !closed &&
+      (await lookup(id))?.hash === hash &&
+      !closed &&
+      !transfers.has(id);
     try {
       const edition = JSON.parse(job.source);
       const translated = await translate(edition, lang, async (input) => {
-        if (!valid()) throw Error("Superseded");
+        if (!(await valid())) throw Error("Superseded");
         const key = digest(JSON.stringify([id, lang, input]));
-        const cached = db
+        const cached = await db
           .prepare("SELECT result FROM translated_parts WHERE key=?")
           .get(key);
         if (cached) return cached.result;
         const result = await suggest(input, ai);
-        if (!valid()) throw Error("Superseded");
-        db.prepare("INSERT OR REPLACE INTO translated_parts VALUES(?,?)").run(
-          key,
-          result,
-        );
+        if (!(await valid())) throw Error("Superseded");
+        await db
+          .prepare(
+            "INSERT INTO translated_parts(key,result) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET result=excluded.result",
+          )
+          .run(key, result);
         return result;
       });
-      if (!valid()) return;
+      if (!(await valid())) return;
       edition.versions[lang] = translated;
       const html = render({ ...edition, machine: lang });
       transfers.add(id);
@@ -156,20 +186,21 @@ export function translations(db, publisher, ai, transfers) {
           digest: digest(html),
         });
         if (!closed)
-          db.prepare(
-            "UPDATE translations SET due=NULL, source=NULL WHERE id=? AND target=?",
-          ).run(id, target);
+          await db
+            .prepare(
+              "UPDATE translations SET due=NULL, source=NULL WHERE id=? AND target=?",
+            )
+            .run(id, target);
       } finally {
         transfers.delete(id);
       }
     } catch {
-      if (valid())
-        db.prepare(
-          "UPDATE translations SET due=? WHERE id=? AND target=? AND hash=?",
-        ).run(Date.now() + retryDelay, id, target, hash);
-    } finally {
-      running = null;
-      schedule();
+      if (await valid())
+        await db
+          .prepare(
+            "UPDATE translations SET due=? WHERE id=? AND target=? AND hash=?",
+          )
+          .run(Date.now() + retryDelay, id, target, hash);
     }
   }
   schedule();

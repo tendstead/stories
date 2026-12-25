@@ -1,4 +1,12 @@
 const id = location.pathname.split("/")[1];
+if (document.currentScript?.hasAttribute("data-pi")) {
+  fetch("./view", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+    keepalive: true,
+  }).catch(() => {});
+}
 const nav = document.querySelector("nav");
 function button(label, fn) {
   const b = document.createElement("button");

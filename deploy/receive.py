@@ -8,6 +8,9 @@ import os
 from pathlib import Path
 import re
 import sys
+import sqlite3
+import secrets
+import unicodedata
 import tempfile
 
 
@@ -49,14 +52,46 @@ a:hover,a:focus{border-color:#ffab32}</style>
     replace(root / "index.html", (start + (body or "No published stories yet.") + "</html>").encode())
 
 
-def receive(root):
+def feedback(slug):
+    with sqlite3.connect("file:/var/lib/stories-feedback/counts.sqlite?mode=ro", uri=True) as db:
+        rows = db.execute("SELECT hour,count FROM views WHERE story=? ORDER BY hour DESC", (slug,))
+        views = [{"hour": hour, "count": count} for hour, count in rows]
+        up, down = db.execute("SELECT count(*) FILTER(WHERE score=1), "
+                              "count(*) FILTER(WHERE score=-1) FROM votes WHERE story=?", (slug,)).fetchone()
+        return json.dumps(dict(views=views, up=up, down=down))
+
+
+def password_update(password, path):
+    if (not isinstance(password, str) or not 12 <= len(password) <= 128
+            or not password.strip()
+            or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in password)
+            or len(password.encode()) >= 512):
+        raise ValueError("Invalid password")
+    # Use the same system crypt implementation as nginx, without a line input limit.
+    import ctypes
+    crypt = ctypes.CDLL("libcrypt.so.1").crypt
+    crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    crypt.restype = ctypes.c_char_p
+    salt = ("$6$" + secrets.token_urlsafe(16).replace("-", ".").replace("_", "/")[:16] + "$").encode()
+    hashed = crypt(password.encode(), salt)
+    if not hashed or not hashed.startswith(salt):
+        raise ValueError("Hash failed")
+    replace(path, b"reader:" + hashed + b"\n")
+    return "updated"
+
+
+def receive(root, admin=False):
     raw = sys.stdin.buffer.read(32_000_001)
     if len(raw) > 32_000_000:
         raise ValueError("Oversized document")
     request = json.loads(raw)
+    if admin and request["operation"] == "password":
+        return password_update(request["password"], Path("/var/lib/stories-auth/readers"))
     slug = request["id"]
     if not re.fullmatch(r"[a-f0-9-]{36}", slug):
         raise ValueError("Invalid story ID")
+    if admin and request["operation"] == "feedback":
+        return feedback(slug)
     directory = root / slug
     if directory.is_symlink():
         raise ValueError("Invalid story directory")
@@ -84,6 +119,7 @@ if __name__ == "__main__":
     else:
         with (root / ".publish.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            result = receive(root)
-            catalog(root)
+            result = receive(root, admin=True)
+            if result == "removed" or re.fullmatch("[0-9a-f]{64}", result):
+                catalog(root)
             print(result)

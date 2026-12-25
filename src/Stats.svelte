@@ -10,13 +10,31 @@
       timeStyle: "short",
     });
   let job = $derived(story.translation);
+  let votes = $state(null),
+    loading = $state(false),
+    feedbackError = $state("");
+  async function readCounts() {
+    if (!story.pi) return refresh();
+    if (loading) return;
+    loading = true;
+    try {
+      const result = await api("/feedback/" + story.id);
+      views = result.views;
+      votes = { up: result.up, down: result.down };
+      feedbackError = "";
+    } catch {
+      feedbackError = "Gutenberg unavailable. Counts could not be refreshed.";
+    } finally {
+      loading = false;
+    }
+  }
   let serial = 0;
   async function refresh() {
     const ticket = ++serial;
     try {
       const result = await api("/stats/" + story.id);
       if (ticket !== serial) return;
-      views = result.views;
+      if (!story.pi) views = result.views;
       if (result.translation?.hash === story.translation?.hash)
         story.translation = result.translation;
       message = "";
@@ -37,10 +55,17 @@
   }
   onMount(() => {
     refresh();
+    if (story.pi) readCounts();
+    const counts = setInterval(() => {
+      if (story.pi && !document.hidden) readCounts();
+    }, 60000);
     const timer = setInterval(() => {
       if (!document.hidden && job && job.state !== "ready") refresh();
     }, 5000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearInterval(counts);
+    };
   });
 </script>
 
@@ -62,18 +87,22 @@
         Retry translation now
       </button>{/if}
   {:else if !story.autoTranslate}<p>Automatic translation is off.</p>{/if}
+  {#if votes}<p>↑ {votes.up} upvotes · ↓ {votes.down} downvotes</p>{/if}
+  {#if feedbackError}<p role="status">{feedbackError}</p>{/if}
   <details
     ontoggle={(e) => {
-      if (e.currentTarget.open) refresh();
+      if (e.currentTarget.open) readCounts();
     }}
   >
     <summary>
       {views === null
-        ? "View history unavailable"
+        ? loading
+          ? "Loading views…"
+          : "View history unavailable"
         : views.reduce((sum, row) => sum + row.count, 0) + " views"} · Editor only
     </summary>
     <p>Story opens per hour in your local time, including reloads.</p>
-    <button onclick={refresh}>Refresh counts</button>
+    <button disabled={loading} onclick={readCounts}>Refresh counts</button>
     {#if views?.length}<div>
         <table>
           <thead><tr><th>Hour starting</th><th>Views</th></tr></thead>

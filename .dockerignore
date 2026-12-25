@@ -8,3 +8,4 @@
 !deploy/
 !deploy/receive.py
 !Makefile
+!schema.sql
