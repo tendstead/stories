@@ -12,3 +12,12 @@
 
 !public/
 !public/book.svg
+!deploy/login/
+!deploy/login/*.go
+!deploy/login/go.mod
+!deploy/login/go.sum
+!deploy/login/login.html
+!deploy/reader.conf
+!deploy/test-reader.sh
+!deploy/login-browser.mjs
+deploy/login/stories-login

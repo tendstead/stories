@@ -1,10 +1,18 @@
+FROM golang:1.26-alpine AS login-checks
+WORKDIR /login-src
+COPY deploy/login/ ./
+RUN go test ./... && CGO_ENABLED=0 go build -o /login .
+
 FROM mcr.microsoft.com/playwright:v1.66.1-noble AS checks
-RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 nginx curl openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /work
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run format-check && npm test
+COPY --from=login-checks /login /usr/local/bin/stories-login
+USER pwuser
+RUN LOGIN_BIN=/usr/local/bin/stories-login BROWSER_CHECK=deploy/login-browser.mjs bash deploy/test-reader.sh
 
 FROM node:24.22.2-alpine3.23 AS web
 WORKDIR /work

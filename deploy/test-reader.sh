@@ -11,7 +11,10 @@ cleanup() {
   rm -rf -- "$tmp"
 }
 trap cleanup EXIT
-(cd "$here/login" && go build -o "$tmp/login" .)
+if [[ -z ${LOGIN_BIN:-} ]]; then
+  LOGIN_BIN="$tmp/login"
+  (cd "$here/login" && go build -o "$LOGIN_BIN" .)
+fi
 cd "$tmp"
 mkdir -p root/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
 echo example >root/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/index.html
@@ -19,7 +22,7 @@ echo private >root/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/draft.txt
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 -keyout privkey.pem -out fullchain.pem 2>/dev/null
 echo "reader:$(openssl passwd -6 synthetic)" >readers
 echo catalog >root/index.html
-./login "$tmp/login.sock" "$tmp/readers" &
+"$LOGIN_BIN" "$tmp/login.sock" "$tmp/readers" &
 login_pid=$!
 cat >nginx.conf <<END
 events {}
@@ -37,8 +40,11 @@ sed -e "s|/var/lib/stories-auth|$tmp|g;s|/etc/stories|$tmp|g;s|/run/stories-logi
 echo '}' >>nginx.conf
 "${NGINX_BIN:-nginx}" -p "$tmp" -e stderr -c "$tmp/nginx.conf" -g 'daemon off;' &
 pid=$!
-sleep 0.4
-kill -0 "$pid"
+for _ in {1..50}; do
+  kill -0 "$pid" "$login_pid"
+  if curl --noproxy '*' -fs --cacert fullchain.pem -o /dev/null https://127.0.0.1:18443/login; then break; fi
+  sleep 0.1
+done
 check() {
   local expected=$1 path=$2
   shift 2

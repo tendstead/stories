@@ -102,4 +102,4 @@ Build the helper with Go 1.26.2 or newer. From deploy/login run `CGO_ENABLED=0 G
 
 The service reads the existing reader SHA-512 crypt entry in /var/lib/stories-auth/readers. Changing it through the editor invalidates previous sessions. Browser sessions last up to 12 hours or up to 30 days when explicitly remembered. Sessions are held in memory and end on service restart. Use /logout on shared devices. The login page requires HTTPS with the original Host and Origin headers. Login attempts are rate limited.
 
-Run `go test ./...` under deploy/login. From the project root run `BROWSER_CHECK=deploy/test-login.mjs bash deploy/test-reader.sh` with nginx, OpenSSL, curl and Playwright Chromium installed. The test uses an isolated localhost TLS listener and synthetic credentials.
+Run `go test ./...` under deploy/login. From the project root run `BROWSER_CHECK=deploy/login-browser.mjs bash deploy/test-reader.sh` with nginx, OpenSSL, curl and Playwright Chromium installed. The test uses an isolated localhost TLS listener and synthetic credentials.
