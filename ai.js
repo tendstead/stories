@@ -36,6 +36,10 @@ export async function suggest({ selection, prompt }, env) {
   );
   if (!response.ok) throw Error("Inference failed");
   const data = await response.json();
+  if (
+    (ollama ? data.done_reason : data.choices?.[0]?.finish_reason) === "length"
+  )
+    throw Error("Truncated output");
   const result = ollama
     ? data.message?.content
     : data.choices?.[0]?.message?.content;

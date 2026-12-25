@@ -1,8 +1,8 @@
-import { allowed, settings, asset } from "./access.js";
+import { allowed, settings, asset, siteServer } from "./access.js";
+import { translations } from "./translations.js";
 import { suggest } from "./ai.js";
 import { publicMeta, snapshot, languages, complete } from "./editions.js";
 import { render } from "./reader.js";
-import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -27,6 +27,7 @@ export function app(file, publisher = null, config = {}, ai = {}) {
       .some((c) => c.name === "selection")
   )
     db.exec("ALTER TABLE editions ADD COLUMN selection TEXT");
+  const queue = translations(db, publisher, ai, transfers);
   function editionData(r) {
     const { id, versions } = JSON.parse(r.data);
     const selected =
@@ -40,9 +41,15 @@ export function app(file, publisher = null, config = {}, ai = {}) {
     const sent = db
       .prepare("SELECT digest FROM publications WHERE id=? AND target=?")
       .get(r.id, target ?? "")?.digest;
-    return { hash, target: target ?? "off", sent: sent ?? null };
+    return {
+      translation: queue.status(r.id),
+      autoTranslate: queue.enabled,
+      hash,
+      target: target ?? "off",
+      sent: sent ?? null,
+    };
   }
-  const server = createServer(async (req, res) => {
+  const server = siteServer(config, async (req, res) => {
     const send = (status, value) =>
       res
         .writeHead(status, { "Content-Type": "application/json" })
@@ -57,6 +64,30 @@ export function app(file, publisher = null, config = {}, ai = {}) {
         edition: r.edition,
       });
       if (req.method === "GET") {
+        const stats = path.match(/^\/stats\/([a-f0-9-]{36})$/);
+        if (stats) {
+          const id = stats[1];
+          let views = null;
+          if (config.views) {
+            let counts;
+            try {
+              counts = new DatabaseSync(config.views, {
+                readOnly: true,
+                timeout: 1000,
+              });
+              views = counts
+                .prepare(
+                  "SELECT hour,count FROM views WHERE story=? ORDER BY hour DESC",
+                )
+                .all(id);
+            } catch {
+              views = null;
+            } finally {
+              counts?.close();
+            }
+          }
+          return send(200, { views, translation: queue.status(id) });
+        }
         if (path === "/editions")
           return send(
             200,
@@ -121,6 +152,7 @@ export function app(file, publisher = null, config = {}, ai = {}) {
           "/publish",
           "/unpublish",
           "/suggest",
+          "/retry",
         ].includes(path)
       )
         return send(404, null);
@@ -162,6 +194,8 @@ export function app(file, publisher = null, config = {}, ai = {}) {
       )
         return send(400, null);
       if (transfers.has(id)) return send(423, null);
+      if (path === "/retry")
+        return queue.retry(id, input.hash) ? send(200, true) : send(409, null);
       if (path === "/publish" || path === "/unpublish") {
         if (!publisher) return send(503, null);
         const r = db
@@ -182,6 +216,7 @@ export function app(file, publisher = null, config = {}, ai = {}) {
         if (remove && !sent) return send(409, null);
         transfers.add(id);
         try {
+          queue.cancel(id);
           // A lost acknowledgement can leave a live page. Preserve the withdrawal path.
           db.prepare("INSERT OR REPLACE INTO publications VALUES(?,?,?)").run(
             id,
@@ -209,7 +244,11 @@ export function app(file, publisher = null, config = {}, ai = {}) {
               target,
               hash,
             );
-          return send(200, { sent: remove ? null : hash });
+          if (!remove) queue.enqueue(editionData(r), hash);
+          return send(200, {
+            translation: queue.status(id),
+            sent: remove ? null : hash,
+          });
         } catch {
           return send(502, null);
         } finally {
@@ -282,7 +321,10 @@ export function app(file, publisher = null, config = {}, ai = {}) {
       send(500, null);
     }
   });
-  server.on("close", () => db.close());
+  server.on("close", () => {
+    queue.close();
+    db.close();
+  });
   return server;
 }
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -294,7 +336,10 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   app(
     resolve(dir, "library.sqlite"),
     destination(dir, process.env.STORIES_PUBLISH, process.env.STORIES_ORIGIN),
-    settings("editor"),
+    {
+      ...settings("editor"),
+      views: process.env.VIEWS_FILE || resolve(dir, "counts.sqlite"),
+    },
     process.env,
   ).listen(
     Number(process.env.PORT || 4179),

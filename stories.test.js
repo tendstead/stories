@@ -34,6 +34,27 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
       .click();
   await p.goto(url);
   await click("New story");
+  const composer = p.getByLabel("Story", { exact: true });
+  for (const [keys, expected] of [
+    ["Control+b", "**Text**"],
+    ["Control+i", "*Text*"],
+    ["Control+u", "++Text++"],
+    ["Control+Shift+k", "## Text"],
+    ["Control+Shift+h", "==Text=="],
+    ["Control+Shift+e", "::Text::"],
+    ["Meta+b", "**Text**"],
+  ]) {
+    await composer.fill("Text");
+    await composer.selectText();
+    await composer.press(keys);
+    assert.equal(await composer.inputValue(), expected);
+  }
+  await composer.fill("");
+  await composer.press("Control+b");
+  await p.keyboard.type("Word");
+  assert.equal(await composer.inputValue(), "**Word**");
+  await p.getByLabel("Title", { exact: true }).press("Control+i");
+  assert.equal(await composer.inputValue(), "**Word**");
   await click("Chapter");
   await p.getByLabel("Story", { exact: true }).fill("## First\nText");
   await p.locator("textarea").evaluate((el) => el.setSelectionRange(9, 13));
@@ -351,10 +372,14 @@ test("private annotations, explicit selection and a separate published shelf", a
   await p.locator("article mark").waitFor();
   assert.equal(await p.locator("article u").innerText(), "Code");
   assert.equal(await p.locator(".heat").innerText(), "Ember");
-  assert.match(await p.locator("article").innerText(), /lantern/);
-  assert.equal(await p.locator(".ratings small").innerText(), "🔥🔥");
+  assert.match(await p.locator("article:visible").innerText(), /lantern/);
+  assert.equal(
+    await p.locator("article:visible .ratings small").innerText(),
+    "🔥🔥",
+  );
   assert.doesNotMatch(await p.content(), /SECRET|Revise/);
-  await click("Bookmark");
+  assert.equal(await p.getByRole("button", { name: "Bookmark" }).count(), 0);
+  const storyUrl = p.url();
   await click("↑ Upvote");
   await p.getByText("Vote saved").waitFor();
   const result = async () =>
@@ -367,10 +392,19 @@ test("private annotations, explicit selection and a separate published shelf", a
   assert.equal((await result()).down, 1);
   assert.equal((await result()).up, 0);
   await click("All stories");
-  await click("Bookmarks");
+
   await p.getByText("Night & day").waitFor();
+  assert.equal(await p.getByText("Bookmarks").count(), 0);
   assert.ok(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  );
+  await p.goto(storyUrl);
+  await p.locator("article mark").waitFor();
+  assert.equal(
+    await p
+      .getByRole("button", { name: "↓ Downvote" })
+      .getAttribute("aria-pressed"),
+    "true",
   );
 });
 test("container startup requires authentication and locks all routes", async (t) => {

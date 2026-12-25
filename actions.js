@@ -7,18 +7,12 @@ function button(label, fn) {
   nav.append(b);
   return b;
 }
-const bookmark = button("Bookmark", () => {
-  if (localStorage[id]) localStorage.removeItem(id);
-  else localStorage[id] = "saved";
-  update();
-});
 const up = button("↑ Upvote", () => vote(1)),
   down = button("↓ Downvote", () => vote(-1));
 const status = document.createElement("small");
 status.role = "status";
 nav.append(status);
 function update() {
-  bookmark.ariaPressed = String(!!localStorage[id]);
   up.ariaPressed = String(localStorage["score" + id] === "1");
   down.ariaPressed = String(localStorage["score" + id] === "-1");
 }

@@ -1,5 +1,6 @@
 <script>
   import { AppShell } from "@tendstead/ui";
+  import Stats from "./Stats.svelte";
   import Notes from "./Notes.svelte";
   import { prose, details } from "../reader.js";
   import { languages, complete } from "../editions.js";
@@ -10,6 +11,28 @@
   function chooseLanguages() {
     selected = [lang];
     picker.showModal();
+  }
+  const formats = [
+    { label: "Chapter", marker: "## ", key: "Shift+K" },
+    { label: "Bold", marker: "**", key: "B", tag: "b" },
+    { label: "Italic", marker: "*", key: "I", tag: "i" },
+    { label: "Underline", marker: "++", key: "U", tag: "u" },
+    { label: "Highlight", marker: "==", key: "Shift+H" },
+    { label: "Spicy passage", marker: "::", key: "Shift+E" },
+  ];
+  function shortcut(event) {
+    if (
+      busy ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey === event.metaKey
+    )
+      return;
+    const key = (event.shiftKey ? "Shift+" : "") + event.key.toUpperCase();
+    const command = formats.find((item) => item.key === key);
+    if (!command) return;
+    event.preventDefault();
+    if (!event.repeat) format(command.marker);
   }
   async function format(marker) {
     let start = editor.selectionStart,
@@ -172,6 +195,7 @@
         sent,
       });
       story.sent = result.sent;
+      story.translation = result.translation;
       status =
         target === "local"
           ? removing
@@ -234,7 +258,33 @@
     }}
   >
     {#snippet pageActions()}
-      <button onclick={() => (dark = !dark)}>{dark ? "Light" : "Dark"}</button>
+      <button
+        type="button"
+        class="icon-button"
+        aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+        onclick={() => (dark = !dark)}
+      >
+        <svg
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          {#if dark}
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"
+            />
+          {:else}
+            <path d="M20.7 13.5A9 9 0 0 1 10.5 3.3a9 9 0 1 0 10.2 10.2Z" />
+          {/if}
+        </svg>
+      </button>
     {/snippet}
     <section>
       <div class="tools">
@@ -350,6 +400,9 @@
             .filter((l) => complete(story.versions, l))
             .join(" · ")
             .toUpperCase()}
+          {#key story.id}
+            <Stats {story} {api} />
+          {/key}
           <aside class="publish">
             <strong>
               {local
@@ -414,6 +467,13 @@
               </h2>
               <p>{title(story)} · {langs} · Revision {story.rev}</p>
               <p>{local ? "Local test folder only." : story.target}</p>
+              {#if !removing && story.autoTranslate && languages.some((l) => !complete(story.versions, l))}
+                <p>
+                  The local model will translate this edition into the missing
+                  language and publish the labeled translation automatically.
+                  Only selected text and public details are sent.
+                </p>
+              {/if}
               <p>
                 {removing
                   ? "The destination copy will be removed. Your draft and edition stay here."
@@ -435,8 +495,9 @@
           <dialog bind:this={picker} aria-label="Edition languages">
             <h2>Include in this edition</h2>
             <p>
-              Only checked languages will appear in the reader and HTML
-              download. Both drafts stay in your library.
+              Select the human versions to include. With local AI configured, a
+              missing language will be translated automatically for readers.
+              Unchecked drafts stay private.
             </p>
             {#each languages as code}
               <label>
@@ -511,24 +572,26 @@
             </div>
           </details>
           <div class="tools formats">
-            <button disabled={busy} onclick={() => format("## ")}>
-              Chapter
-            </button>
-            <button disabled={busy} onclick={() => format("**")}>
-              <b>Bold</b>
-            </button>
-            <button disabled={busy} onclick={() => format("*")}>
-              <i>Italic</i>
-            </button>
-            <button disabled={busy} onclick={() => format("++")}>
-              <u>Underline</u>
-            </button>
-            <button disabled={busy} onclick={() => format("==")}>
-              Highlight
-            </button>
-            <button disabled={busy} onclick={() => format("::")}>
-              Spicy passage
-            </button>
+            {#each formats as command}
+              <button
+                disabled={busy}
+                title={command.label +
+                  " (Ctrl+" +
+                  command.key +
+                  " / ⌘+" +
+                  command.key +
+                  ")"}
+                aria-keyshortcuts={"Control+" +
+                  command.key +
+                  " Meta+" +
+                  command.key}
+                onclick={() => format(command.marker)}
+              >
+                <svelte:element this={command.tag ?? "span"}>
+                  {command.label}
+                </svelte:element>
+              </button>
+            {/each}
             <Notes {v} {editor} {change} disabled={busy} />
             <small>
               {Math.max(1, Math.ceil(words(v.body) / 220))} min read
@@ -536,6 +599,7 @@
           </div>
           <textarea
             bind:this={editor}
+            onkeydown={shortcut}
             aria-label="Story"
             {lang}
             disabled={busy}
@@ -572,6 +636,16 @@
 </div>
 
 <style>
+  .icon-button {
+    display: grid;
+    place-items: center;
+    width: 43px;
+    height: 43px;
+    padding: 0;
+    border-radius: 8px;
+    color: var(--ts-muted);
+    cursor: pointer;
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));

@@ -1,18 +1,26 @@
-import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { allowed, asset, settings } from "./access.js";
+import { allowed, asset, settings, siteServer } from "./access.js";
 import { digest } from "./publish.js";
 import MarkdownIt from "markdown-it";
 const decode = new MarkdownIt().utils.unescapeAll;
 export function shelf(root, file, config = {}) {
   const db = new DatabaseSync(file);
+  const counts = new DatabaseSync(config.views ?? ":memory:", {
+    timeout: 1000,
+  });
+  counts.exec(
+    "CREATE TABLE IF NOT EXISTS views(story TEXT,hour INTEGER,count INTEGER,PRIMARY KEY(story,hour)) WITHOUT ROWID",
+  );
+  const countView = counts.prepare(
+    "INSERT INTO views VALUES(?,?,1) ON CONFLICT(story,hour) DO UPDATE SET count=count+1",
+  );
   db.exec(
     "CREATE TABLE IF NOT EXISTS votes(story TEXT,token TEXT,score INTEGER,PRIMARY KEY(story,token))",
   );
-  const server = createServer(async (req, res) => {
+  const server = siteServer(config, async (req, res) => {
     if (!allowed(req, res, server, config)) return;
     const send = (code, data) =>
       res
@@ -62,6 +70,16 @@ export function shelf(root, file, config = {}) {
       const name = join(root, id, "index.html");
       if (req.method === "GET" && route === "index.html") {
         const html = readFileSync(name, "utf8");
+        if (
+          !req.headers["sec-purpose"]?.includes("prefetch") &&
+          req.headers.purpose !== "prefetch"
+        ) {
+          try {
+            countView.run(id, Math.floor(Date.now() / 3600000) * 3600000);
+          } catch {
+            console.warn("View counter unavailable");
+          }
+        }
         return res
           .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
           .end(
@@ -107,7 +125,10 @@ export function shelf(root, file, config = {}) {
       );
     }
   });
-  server.on("close", () => db.close());
+  server.on("close", () => {
+    counts.close();
+    db.close();
+  });
   return server;
 }
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -115,7 +136,12 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   shelf(
     process.env.PUBLIC_DIR || "./published",
     join(process.env.DATA_DIR || ".", "feedback.sqlite"),
-    settings("reader"),
+    {
+      ...settings("reader"),
+      views:
+        process.env.VIEWS_FILE ||
+        join(process.env.DATA_DIR || ".", "counts.sqlite"),
+    },
   ).listen(
     Number(process.env.PORT || 4180),
     process.env.CONTAINER ? "0.0.0.0" : "127.0.0.1",

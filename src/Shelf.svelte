@@ -2,14 +2,8 @@
   import { AppShell } from "@tendstead/ui";
   import { onMount } from "svelte";
   let rows = $state([]),
-    saved = $state(false),
     query = $state(""),
     message = $state("Loading…");
-  const destinations = ["Stories", "Bookmarks"].map((label) => ({
-    label,
-    id: label,
-    href: "/" + label.toLowerCase(),
-  }));
   onMount(async () => {
     try {
       const r = await fetch("/catalog");
@@ -26,39 +20,29 @@
   <AppShell
     brand="Tendstead"
     appLabel="Stories"
-    pageTitle={saved ? "Bookmarks" : "Stories"}
-    pathname={saved ? "/bookmarks" : "/stories"}
-    {destinations}
-    mobilePrimaryIds={["Stories", "Bookmarks"]}
-    onNavigate={(e, d) => {
-      e.preventDefault();
-      saved = d.id === "Bookmarks";
-    }}
+    pageTitle="Stories"
+    pathname="/"
+    destinations={[{ label: "Stories", id: "Stories", href: "/" }]}
+    mobilePrimaryIds={["Stories"]}
   >
     <section>
-      <h1>{saved ? "Saved on this browser" : "Reading room"}</h1>
+      <h1>Reading room</h1>
       <input
         type="search"
         aria-label="Find a story"
         placeholder="Find a story…"
         bind:value={query}
       />
-      {#each rows.filter((s) => (!saved || localStorage[s.id]) && s.title
-            .toLowerCase()
-            .includes(query.toLowerCase())) as s}
+      {#each rows.filter((s) => s.title
+          .toLowerCase()
+          .includes(query.toLowerCase())) as s}
         <a href={"/" + s.id + "/index.html"}>
           <strong>{s.title}</strong><small>
             {s.langs.join(" · ").toUpperCase()}　 ↑ {s.up}　↓ {s.down}
-            {localStorage[s.id] ? "　★" : ""}
           </small>
         </a>
       {:else}<p>
-          {message ||
-            (query
-              ? "No matches"
-              : saved
-                ? "Open a story and tap Bookmark to save it here."
-                : "No published stories yet.")}
+          {message || (query ? "No matches" : "No published stories yet.")}
         </p>{/each}
     </section>
   </AppShell>

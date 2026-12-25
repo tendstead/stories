@@ -1,11 +1,25 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer as http } from "node:http";
+import { createServer as https } from "node:https";
+
+export function siteServer(config, handler) {
+  return config.tls ? https(config.tls, handler) : http(handler);
+}
 export function settings(role, env = process.env) {
   const origin = env.SITE_ORIGIN;
   const password = env.SITE_PASSWORD_FILE
     ? readFileSync(env.SITE_PASSWORD_FILE, "utf8").trim()
     : env.SITE_PASSWORD;
-  if (!origin && !password && !env.CONTAINER) return {};
+  const tls =
+    env.TLS_CERT_FILE || env.TLS_KEY_FILE
+      ? {
+          cert: readFileSync(env.TLS_CERT_FILE),
+          key: readFileSync(env.TLS_KEY_FILE),
+          minVersion: "TLSv1.2",
+        }
+      : undefined;
+  if (!origin && !password && !env.CONTAINER && !tls) return {};
   if (
     !origin ||
     new URL(origin).origin !== origin ||
@@ -18,6 +32,7 @@ export function settings(role, env = process.env) {
     );
   return {
     origin,
+    tls,
     credential:
       "Basic " + Buffer.from(role + ":" + password).toString("base64"),
   };

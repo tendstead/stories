@@ -1,5 +1,5 @@
 x-app: &app
-  image: ghcr.io/tendstead/stories:${STORIES_VERSION:-0.1.0}
+  image: ghcr.io/tendstead/stories:${STORIES_VERSION:-0.2.0}
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]
@@ -20,6 +20,7 @@ services:
       AI_TOKEN: ${AI_TOKEN:-}
     volumes:
       - library:/data
+      - views:/views:ro
       - published:/published
   reader:
     <<: *app
@@ -30,8 +31,10 @@ services:
       SITE_PASSWORD: ${READER_PASSWORD:?Set READER_PASSWORD}
     volumes:
       - feedback:/data
+      - views:/views
       - published:/published:ro
 volumes:
   library:
+  views:
   feedback:
   published:

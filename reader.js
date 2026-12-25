@@ -76,12 +76,19 @@ export const style = `
 .reading summary{cursor:pointer}
 @media print{.reading,.reading *{background:white!important;color:black!important}nav{display:none!important}}
 `;
-export function render({ versions }) {
+export function render({ versions, machine }) {
   const available = ["en", "de"].filter(
     (l) => versions[l].title.trim() && versions[l].body.trim(),
   );
   if (!available.length) throw Error("Incomplete edition");
+  if (machine)
+    available.sort((a, b) => Number(a === machine) - Number(b === machine));
   const first = available[0];
+  const german = machine === "de";
+  const label = german ? "KI-Übersetzung" : "AI translation";
+  const notice = machine
+    ? `<aside class="reading" id="translation"><h2>${label}</h2><p>${german ? "Diese automatische Übersetzung kann Fehler enthalten." : "This automatic translation may contain inaccuracies."}</p><a href="#${machine}">${german ? "Übersetzung lesen" : "Read translation"}</a> · <a href="#${first}">${german ? "Original behalten" : "Keep original"}</a></aside>`
+    : "";
   return `<!doctype html><html lang="${first}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(versions[first].title)}</title>
@@ -89,9 +96,11 @@ export function render({ versions }) {
 body{margin:auto;max-width:820px;background:#111314;color:#eee;font:1rem system-ui}
 nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:20px}
 a{color:#ffbf65}nav span{margin-right:auto}button{background:#292c30;color:inherit;padding:10px;border:1px solid #54483e;border-radius:12px;cursor:pointer}button[aria-pressed=true]{background:#874a12}
+#translation{display:none}#translation:target{display:block}
 article{display:none}article:target,body:not(:has(article:target)) article:first-of-type{display:block}
 </style>
-<nav><span>TENDSTEAD / STORIES</span>${available.map((l) => `<a href="#${l}">${l.toUpperCase()}</a>`).join("")}</nav>
-${available.map((l) => `<article class="reading" id="${l}" lang="${l}">${details(versions[l])}<div class="prose">${prose(versions[l].body)}</div></article>`).join("")}
+<nav><span>TENDSTEAD / STORIES</span>${available.map((l) => `<a href="#${machine === l ? "translation" : l}">${l.toUpperCase()}${machine === l ? (german ? " · KI" : " · AI") : ""}</a>`).join("")}</nav>
+${notice}
+${available.map((l) => `<article class="reading" id="${l}" lang="${l}">${machine === l ? `<span class="tag">${label}</span>` : ""}${details(versions[l])}<div class="prose">${prose(versions[l].body)}</div></article>`).join("")}
 </html>`;
 }
