@@ -50,10 +50,26 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
     await composer.selectText();
     await composer.press(keys);
     assert.equal(await composer.inputValue(), expected);
+    await composer.press(keys);
+    assert.equal(await composer.inputValue(), "Text");
   }
+  await composer.fill("this **is** bold");
+  await composer.selectText();
+  await click("Bold");
+  assert.equal(await composer.inputValue(), "**this is bold**");
+  await click("Bold");
+  assert.equal(await composer.inputValue(), "this is bold");
   await composer.fill("Before\nFirst **line**\n\nSecond line\nAfter");
   await composer.evaluate((el) =>
     el.setSelectionRange(7, el.value.indexOf("\nAfter")),
+  );
+  await click("Kink block");
+  await p.getByLabel("Kink label").fill("Silk");
+  await click("Mark passage");
+  await click("Kink block");
+  assert.equal(
+    await composer.inputValue(),
+    "Before\nFirst **line**\n\nSecond line\nAfter",
   );
   await click("Kink block");
   await p.getByLabel("Kink label").fill("Silk");

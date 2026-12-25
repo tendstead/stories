@@ -1,4 +1,5 @@
 <script>
+  import { toggleFormat } from "./format.js";
   import Chips from "./Chips.svelte";
   import Suggestions from "./Suggestions.svelte";
   import { AppShell } from "@tendstead/ui";
@@ -82,27 +83,21 @@
     if (!event.repeat) format(command.marker);
   }
   async function format(marker) {
-    if (marker === ":::kink") return chooseBlock();
-    let start = editor.selectionStart,
-      end = editor.selectionEnd;
     const v = story.versions[lang];
-    const heading = marker === "## ";
-    if (heading) start = v.body.slice(0, start).lastIndexOf("\n") + 1;
-    const content =
-      v.body.slice(start, end) || (heading ? "Chapter title" : "text");
-    v.body =
-      v.body.slice(0, start) +
-      marker +
-      content +
-      (heading ? "" : marker) +
-      v.body.slice(end);
-    change();
+    const result = toggleFormat(
+      v.body,
+      editor.selectionStart,
+      editor.selectionEnd,
+      marker,
+    );
+    if (!result) return chooseBlock();
+    if (result.body !== v.body) {
+      v.body = result.body;
+      change();
+    }
     await tick();
     editor.focus();
-    editor.setSelectionRange(
-      start + marker.length,
-      start + marker.length + content.length,
-    );
+    editor.setSelectionRange(result.start, result.end);
   }
   let stories = $state([]),
     story = $state(null),
