@@ -14,7 +14,7 @@ COPY --from=login-checks /login /usr/local/bin/stories-login
 USER pwuser
 RUN LOGIN_BIN=/usr/local/bin/stories-login BROWSER_CHECK=deploy/login-browser.mjs bash deploy/test-reader.sh
 
-FROM node:24.22.2-alpine3.23 AS web
+FROM node:26.14.0-alpine3.23 AS web
 WORKDIR /work
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -23,7 +23,7 @@ COPY public public
 COPY index.html reader.js editions.js passphrase.js vite.config.js ./
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
-FROM node:24.22.2-alpine3.23
+FROM node:26.14.0-alpine3.23
 RUN apk add --no-cache python3 openssh-client && mkdir /data /published /views && chown node:node /data /published /views
 WORKDIR /app
 COPY --from=web /work/dist dist
