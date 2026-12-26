@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS login-checks
+FROM golang:1.27-alpine AS login-checks
 WORKDIR /login-src
 COPY deploy/login/ ./
 RUN go test ./... && CGO_ENABLED=0 go build -o /login .
