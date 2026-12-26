@@ -1,4 +1,5 @@
 <script>
+  import LibraryIcon from "./LibraryIcon.svelte";
   import { AppShell } from "@tendstead/ui";
   import { onMount, tick } from "svelte";
   let rows = $state([]),
@@ -25,7 +26,9 @@
     appLabel="tendstead"
     pageTitle="Stories"
     pathname="/"
-    destinations={[{ label: "Stories", id: "Stories", href: "/" }]}
+    destinations={[
+      { label: "Stories", icon: LibraryIcon, id: "Stories", href: "/" },
+    ]}
     mobilePrimaryIds={["Stories"]}
   >
     <section>

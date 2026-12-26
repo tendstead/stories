@@ -2,6 +2,8 @@
   import { toggleFormat } from "./format.js";
   import Chips from "./Chips.svelte";
   import Suggestions from "./Suggestions.svelte";
+  import LibraryIcon from "./LibraryIcon.svelte";
+  import EditionsIcon from "./EditionsIcon.svelte";
   import { AppShell } from "@tendstead/ui";
   import ReaderPassword from "./ReaderPassword.svelte";
   import Stats from "./Stats.svelte";
@@ -113,6 +115,7 @@
     pending;
   const destinations = ["Library", "Editions"].map((label) => ({
     label,
+    icon: label === "Library" ? LibraryIcon : EditionsIcon,
     id: label,
     href: "/" + label.toLowerCase(),
   }));

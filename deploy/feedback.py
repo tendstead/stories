@@ -39,9 +39,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             with self.server.db as db:
                 if action == "view":
-                    hour = int(time.time() // 3600) * 3600000
-                    db.execute("INSERT INTO views VALUES(?,?,1) ON CONFLICT(story,hour) "
-                               "DO UPDATE SET count=count+1", (story, hour))
+                    viewed_at = int(time.time() // 60) * 60_000
+                    db.execute("INSERT INTO view_events VALUES(?,?,1) ON CONFLICT(story,viewed_at) "
+                               "DO UPDATE SET count=count+1", (story, viewed_at))
                 else:
                     token, score = data.get("token"), data.get("score")
                     if (not isinstance(token, str) or not re.fullmatch("[a-f0-9-]{36}", token)
@@ -66,6 +66,8 @@ if __name__ == "__main__":
     db.executescript("""
         CREATE TABLE IF NOT EXISTS views(story TEXT,hour INTEGER,count INTEGER,
           PRIMARY KEY(story,hour)) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS view_events(story TEXT,viewed_at INTEGER,count INTEGER,
+          PRIMARY KEY(story,viewed_at)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS votes(story TEXT,token BLOB,score INTEGER,
           PRIMARY KEY(story,token)) WITHOUT ROWID;
     """)

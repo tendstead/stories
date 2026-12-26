@@ -128,7 +128,10 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
   );
   await p.setViewportSize({ width: 375, height: 720 });
   await click("DE");
-  await click("Editions");
+  await p
+    .locator(".ts-mobile-bar")
+    .getByRole("link", { name: "Editions" })
+    .click();
   await click("Garten");
   await click("EN");
   await p.locator("article").waitFor();
@@ -166,7 +169,10 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
   await click("Confirm withdrawal");
   await p.getByText("Test copy removed", { exact: true }).waitFor();
   assert.ok(!existsSync(saved));
-  await click("Library");
+  await p
+    .locator(".ts-mobile-bar")
+    .getByRole("link", { name: "Library" })
+    .click();
   await click("Orchard");
   await click("EN");
   assert.equal(
@@ -382,7 +388,12 @@ test("private annotations, explicit selection and a separate published shelf", a
       .first()
       .click();
   await p.goto(url);
-  await click("New story");
+  const bar = p.locator(".ts-mobile-bar");
+  assert.equal(await bar.getByRole("button", { name: "Menu" }).count(), 0);
+  for (const name of ["Library", "Editions"]) {
+    await bar.getByRole("link", { name }).locator("svg").waitFor();
+  }
+  await bar.getByRole("button", { name: "New story" }).click();
   await p.getByLabel("Title", { exact: true }).fill("Night & day");
   await p.locator(".metadata summary").click();
   await p.getByLabel(/Spice/).selectOption({ label: "3 / 5" });
@@ -634,7 +645,11 @@ test("Pi index safely filters published metadata and preserves legacy links", as
         de: {
           title: "Wald",
           body: "Baum",
-          meta: { kinks: "Silk", warnings: "<img src=x>", private: "SECRET" },
+          meta: {
+            kinks: "Silk",
+            warnings: "<img src=x>, Storms",
+            private: "SECRET",
+          },
         },
         en: { title: "Forest", body: "Tree" },
       },
@@ -666,6 +681,28 @@ test("Pi index safely filters published metadata and preserves legacy links", as
   assert.equal(await page.locator("img").count(), 0);
   assert.doesNotMatch(await page.content(), /SECRET/);
   assert.equal(await page.locator("a:visible").count(), 2);
+  const warning = page.getByRole("button", {
+    name: "Content warnings for Wald",
+  });
+  assert.equal(
+    await page.getByRole("button", { name: /Content warnings/ }).count(),
+    1,
+  );
+  const tag = page.getByText("<img src=x>", { exact: true });
+  assert.equal(await tag.isVisible(), false);
+  await warning.hover();
+  await tag.waitFor();
+  await warning.click();
+  await page.mouse.move(0, 0);
+  assert.ok(await page.getByText("Storms", { exact: true }).isVisible());
+  await page.keyboard.press("Escape");
+  assert.equal(await tag.isVisible(), false);
+  await page.setViewportSize({ width: 375, height: 720 });
+  await warning.click();
+  await tag.waitFor();
+  await warning.click();
+  assert.equal(await tag.isVisible(), false);
+  assert.equal(await page.locator("img").count(), 0);
   await page.getByLabel("Exclude kink").selectOption("silk", { timeout: 3000 });
   assert.equal(await page.locator("a:visible").innerText(), "Legacy");
 });

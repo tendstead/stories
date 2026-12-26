@@ -9,10 +9,20 @@ function snapshot({ views, up, down }) {
   return {
     up,
     down,
-    views: views.map(({ hour, count: n }) => {
-      if (!count(hour) || hour % 3600000 || hour >= previous || !count(n))
-        throw Error("Invalid hourly count");
-      previous = hour;
+    views: views.map(({ hour, viewedAt, count: n }) => {
+      const timestamp = viewedAt ?? hour;
+      if (
+        !count(timestamp) ||
+        timestamp > 8640000000000000 ||
+        timestamp > previous ||
+        !count(n) ||
+        (viewedAt === undefined
+          ? hour % 3600000
+          : hour !== undefined || !count(viewedAt))
+      )
+        throw Error("Invalid view count");
+      previous = timestamp;
+      if (viewedAt !== undefined) return { viewedAt, count: n };
       return { hour, count: n };
     }),
   };

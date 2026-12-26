@@ -12,10 +12,10 @@ export function shelf(root, file, config = {}) {
     timeout: 1000,
   });
   counts.exec(
-    "CREATE TABLE IF NOT EXISTS views(story TEXT,hour INTEGER,count INTEGER,PRIMARY KEY(story,hour)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS view_events(story TEXT, viewed_at INTEGER, count INTEGER, PRIMARY KEY(story, viewed_at)) WITHOUT ROWID",
   );
   const countView = counts.prepare(
-    "INSERT INTO views VALUES(?,?,1) ON CONFLICT(story,hour) DO UPDATE SET count=count+1",
+    "INSERT INTO view_events VALUES(?,?,1) ON CONFLICT(story,viewed_at) DO UPDATE SET count=count+1",
   );
   db.exec(
     "CREATE TABLE IF NOT EXISTS votes(story TEXT,token TEXT,score INTEGER,PRIMARY KEY(story,token))",
@@ -81,7 +81,7 @@ export function shelf(root, file, config = {}) {
           req.headers.purpose !== "prefetch"
         ) {
           try {
-            countView.run(id, Math.floor(Date.now() / 3600000) * 3600000);
+            countView.run(id, Math.floor(Date.now() / 60000) * 60000);
           } catch {
             console.warn("View counter unavailable");
           }
