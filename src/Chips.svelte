@@ -1,23 +1,16 @@
 <script>
+  import { terms } from "../vocabulary.js";
   let { label, value = $bindable(), options, busy, change } = $props();
   const id = $props.id();
   let entry = $state("");
-  const unique = (items) => [
-    ...new Map(
-      items
-        .map((t) => t.trim())
-        .filter(Boolean)
-        .map((t) => [t.toLowerCase(), t]),
-    ).values(),
-  ];
-  let chips = $derived(unique((value ?? "").split(",")));
+  let chips = $derived(terms([value ?? ""]));
   function update(items) {
     value = items.join(", ");
     change();
   }
   function commit() {
     if (!entry.trim()) return;
-    const next = unique([...chips, ...entry.split(",")]);
+    const next = terms([...chips, entry], options);
     if (next.join(", ").length > 5000) return;
     update(next);
     entry = "";
@@ -52,7 +45,7 @@
       }}
     />
     <datalist id={id + "-list"}>
-      {#each unique(options).filter((t) => !chips.includes(t)) as item}<option
+      {#each options.filter((t) => !chips.includes(t)) as item}<option
           value={item}
         ></option>{/each}
     </datalist>

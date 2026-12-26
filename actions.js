@@ -154,7 +154,25 @@ function catalog() {
       .map((t) => t.trim().toLowerCase())
       .filter(Boolean);
   const filters = [];
-  panel.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin:12px 0";
+  const controls = [];
+  const style = document.createElement("style");
+  style.textContent = `
+    #filters {display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin:12px 0}
+    #filters details,#filters select {background:#181a1b;color:#ffbf65;border:1px solid #84562e;border-radius:12px;max-width:100%;font:.92rem system-ui;box-sizing:border-box}
+    #filters summary,#filters select {cursor:pointer;padding:11px}
+    #filters details[open] {flex-basis:100%}
+    #filters .options,#filters .chosen {display:flex;gap:6px;flex-wrap:wrap}
+    #filters .options {padding:0 10px 10px}
+    #filters .chosen:not(:empty) {flex-basis:100%}
+    #filters button {font:inherit;background:transparent;color:inherit;border:none;cursor:pointer;padding:10px}
+    #filters .options button,#filters .chosen button {border:1px solid #65513b;border-radius:20px;padding:8px 12px;color:#ffe4bf;overflow-wrap:anywhere;max-width:100%;font:.92rem system-ui}
+    #filters button[aria-pressed=true],#filters .chosen button {background:#ffbf65;color:#241807}
+    #filters button:hover {border-color:#ffbf65}
+    #filters small {align-self:center}
+  `;
+  document.head.append(style);
+  const chosen = document.createElement("div");
+  chosen.className = "chosen";
   const status = document.createElement("small");
   status.role = "status";
   function apply() {
@@ -164,10 +182,7 @@ function catalog() {
         !link.textContent
           .toLowerCase()
           .includes(search.value.trim().toLowerCase()) ||
-        filters.some(
-          ({ select, key, exclude }) =>
-            select.value && list(meta, key).includes(select.value) === exclude,
-        );
+        filters.some((matches) => !matches(meta));
       if (!entry.hidden) count++;
     }
     status.textContent = count ? "" : "No matches";
@@ -177,23 +192,86 @@ function catalog() {
     ["Tags", "tags"],
     ["Kinks", "kinks"],
     ["Exclude kink", "kinks", true],
+  ]) {
+    const values = new Map();
+    for (const { meta } of cards) {
+      for (const raw of String(meta[key] ?? "").split(",")) {
+        const value = raw.trim();
+        if (value) values.set(value.toLowerCase(), value);
+      }
+    }
+    if (!values.size) continue;
+    const group = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = label;
+    const options = document.createElement("div");
+    options.className = "options";
+    options.role = "group";
+    options.setAttribute("aria-label", label);
+    group.append(summary, options);
+    panel.append(group);
+    const selected = new Set();
+    filters.push((meta) => {
+      if (!selected.size) return true;
+      const terms = list(meta, key);
+      const any = terms.some((term) => selected.has(term));
+      if (exclude) return !any;
+      return key === "genre"
+        ? any
+        : [...selected].every((term) => terms.includes(term));
+    });
+    controls.push(() => {
+      group.open = false;
+    });
+    for (const [keyName, name] of [...values].sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      const option = document.createElement("button");
+      option.textContent = name;
+      option.setAttribute("aria-pressed", "false");
+      const chip = document.createElement("button");
+      chip.textContent = (exclude ? "− " : "") + name + " ×";
+      chip.setAttribute("aria-label", "Remove " + label + " filter: " + name);
+      function set(active) {
+        option.setAttribute("aria-pressed", String(active));
+        if (active) {
+          selected.add(keyName);
+          chosen.append(chip);
+        } else {
+          selected.delete(keyName);
+          chip.remove();
+        }
+      }
+      option.onclick = () => {
+        set(!selected.has(keyName));
+        apply();
+      };
+      chip.onclick = () => {
+        set(false);
+        apply();
+        summary.focus();
+      };
+      controls.push(() => set(false));
+      options.append(option);
+    }
+  }
+  for (const [label, key] of [
     ["Spice", "spice"],
     ["Kink rating", "kink"],
   ]) {
-    const values = [
-      ...new Set(cards.flatMap(({ meta }) => list(meta, key))),
-    ].sort();
-    if (!values.length) continue;
     const select = document.createElement("select");
     select.setAttribute("aria-label", label);
-    select.style.cssText =
-      "background:#181a1b;color:#ffbf65;border:1px solid #84562e;border-radius:12px;padding:10px;max-width:100%;font: .92rem system-ui";
     select.add(new Option(label, ""));
-    for (const value of values)
-      select.add(new Option(label + " · " + value, value));
+    for (let i = 0; i < 5; i++)
+      select.add(new Option(label + " > " + i, String(i)));
     select.onchange = apply;
     panel.append(select);
-    filters.push({ select, key, exclude });
+    filters.push(
+      (meta) => select.value === "" || Number(meta[key]) > Number(select.value),
+    );
+    controls.push(() => {
+      select.value = "";
+    });
   }
   search.oninput = apply;
   const reset = document.createElement("button");
@@ -202,9 +280,9 @@ function catalog() {
     "background:transparent;color:inherit;border:0;cursor:pointer";
   reset.onclick = () => {
     search.value = "";
-    for (const { select } of filters) select.value = "";
+    for (const clear of controls) clear();
     apply();
   };
-  panel.append(reset, status);
+  panel.append(reset, status, chosen);
   apply();
 }

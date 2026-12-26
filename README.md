@@ -38,7 +38,7 @@ The reader index lists published titles, languages and vote counts. Use your bro
 
 New drafts open in German. English-only drafts open in English. Use Enter, comma or focus change to add genres, tags, kinks or content warnings. Suggestions come from saved stories in the same language. Published lists and ratings appear on the reader. Filters operate in the browser. For existing Pi installations update both receive.py and actions.js and republish older editions to include searchable metadata.
 
-Under Story details, choose **Suggest title and details** to send the current language’s full text to the configured model in a single request. Very long stories may exceed its context window. Comments, other drafts and the other language are excluded. Review each suggestion or fill empty fields together. Check warnings manually before publishing.
+Under Story details, choose **Suggest title and details** to send the current language’s full text and up to 100 existing labels per category in that language to the configured model in a single request. The model is asked to reuse equivalent labels. Manual entry and suggestions reuse library spelling across case, spacing, hyphen and underscore variants. Existing drafts and published editions keep their saved wording. Very long stories may exceed its context window. Comments, other drafts and the other language are excluded. Review each suggestion or fill empty fields together. Check warnings manually before publishing.
 
 ## Optional local inference
 
