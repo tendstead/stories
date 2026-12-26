@@ -261,6 +261,23 @@
       status = withdraw ? "Edition removed" : "Edition saved locally";
     });
   }
+  function publicationStatus(edition) {
+    if (edition.target === "off") return ["neutral", "Publishing disabled"];
+    const local = edition.target === "local";
+    if (edition.sent === "unconfirmed")
+      return [
+        "attention",
+        local ? "Test transfer unconfirmed" : "Publication unconfirmed",
+      ];
+    if (!edition.sent)
+      return ["neutral", local ? "No test copy" : "Not published"];
+    if (edition.sent !== edition.hash)
+      return [
+        "attention",
+        local ? "Older test copy" : "Earlier edition published",
+      ];
+    return local ? ["neutral", "Test copy only"] : ["live", "Published"];
+  }
   function exportText() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
@@ -283,6 +300,11 @@
     }
   }}
 />
+{#snippet publicationBadge(edition)}
+  {@const [tone, label] = publicationStatus(edition)}
+  <span class="publication {tone}">{label}</span>
+{/snippet}
+
 <div data-theme={dark ? "dark" : "light"}>
   <AppShell
     brand="Stories"
@@ -380,6 +402,7 @@
               })}
           >
             <strong>{title(s)}</strong>
+            {#if page === "Editions"}{@render publicationBadge(s)}{/if}
             <small>
               {date(s.saved)} · {s.edition ? "Edition " + s.edition : "Draft"}
             </small>
@@ -447,6 +470,7 @@
             .join(" · ")
             .toUpperCase()}
           {#key story.id + story.sent}
+            {@render publicationBadge(story)}
             <Stats {story} {api} />
           {/key}
           <aside class="publish">
@@ -458,13 +482,7 @@
                   : "Reader"}
             </strong>
             <p>
-              Revision {story.rev} · {langs} · {story.sent === story.hash
-                ? "Transfer verified"
-                : story.sent === "unconfirmed"
-                  ? "Transfer not confirmed"
-                  : story.sent
-                    ? "Earlier edition sent"
-                    : "Not sent"}
+              Revision {story.rev} · {langs}
             </p>
             {#if local}<p>
                 Writes a private test copy on this computer. No upload or shared
@@ -877,6 +895,34 @@
     margin: 12px 0;
     padding: 20px;
     overflow-wrap: anywhere;
+  }
+  .publication {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--ts-surface-subtle);
+    color: var(--ts-text);
+    font: 600 0.875rem/1.4 system-ui;
+  }
+  .publication::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .publication.live {
+    background: #d7f6e5;
+    color: #145534;
+  }
+  .publication.attention {
+    background: #ffedc5;
+    color: #724300;
+  }
+  .row .publication {
+    margin: 8px 10px 0 0;
   }
   .row strong {
     display: block;

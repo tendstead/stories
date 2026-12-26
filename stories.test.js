@@ -132,6 +132,7 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
     .locator(".ts-mobile-bar")
     .getByRole("link", { name: "Editions" })
     .click();
+  await p.getByText("No test copy", { exact: true }).waitFor();
   await click("Garten");
   await click("EN");
   await p.locator("article").waitFor();
@@ -151,6 +152,7 @@ test("drafts, translations, version conflicts and isolated snapshots", async (t)
   await click("Test publish");
   await click("Confirm transfer");
   await p.getByText("Local test verified", { exact: true }).waitFor();
+  await p.getByText("Test copy only", { exact: true }).waitFor();
   assert.equal(readFileSync(saved, "utf8"), exported);
   const post = async (path, data) =>
     fetch(url + path, {
@@ -445,13 +447,17 @@ test("private annotations, explicit selection and a separate published shelf", a
   );
   assert.equal((await fetch(reader + "/api")).status, 404);
   await p.goto(reader);
-  const exclude = p.getByLabel("Exclude kink");
-  await exclude.selectOption("silk");
+  await click("Exclude kink");
+  await p.getByRole("button", { name: "Silk", exact: true }).click();
   await p.getByText("No matches").waitFor();
   await click("Clear filters");
-  await p.getByLabel("Genre").selectOption("mystery");
-  await p.getByLabel("Tags").selectOption("rain");
+  await click("Genre");
+  await p.getByRole("button", { name: "Mystery", exact: true }).click();
+  await click("Tags");
+  await p.getByRole("button", { name: "Rain", exact: true }).click();
   await p.getByLabel("Spice").selectOption("3");
+  await p.getByText("No matches").waitFor();
+  await p.getByLabel("Spice").selectOption("2");
   await click("Night & day");
   await p.getByText("Darkness", { exact: true }).waitFor();
   await p.locator("article mark").waitFor();
@@ -601,6 +607,7 @@ test("Pi editor rotates shared access explicitly and displays only aggregate fee
     .filter({ visible: true })
     .first()
     .click();
+  await p.getByText("Published", { exact: true }).waitFor();
   await p.getByText("Mock story", { exact: true }).first().click();
   await p.getByText(/3 upvotes/).waitFor();
   await p.getByText(/8 views/).waitFor();
@@ -647,6 +654,8 @@ test("Pi index safely filters published metadata and preserves legacy links", as
           body: "Baum",
           meta: {
             kinks: "Silk",
+            tags: "Rain, Night",
+            kink: 4,
             warnings: "<img src=x>, Storms",
             private: "SECRET",
           },
@@ -703,6 +712,18 @@ test("Pi index safely filters published metadata and preserves legacy links", as
   await warning.click();
   assert.equal(await tag.isVisible(), false);
   assert.equal(await page.locator("img").count(), 0);
-  await page.getByLabel("Exclude kink").selectOption("silk", { timeout: 3000 });
+  await page.getByText("Tags", { exact: true }).click();
+  for (const name of ["Night", "Rain"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+  }
+  assert.equal(await page.locator("a:visible").count(), 1);
+  await page.getByLabel("Kink rating").selectOption("4");
+  assert.equal(await page.locator("a:visible").count(), 0);
+  await page.getByLabel("Kink rating").selectOption("3");
+  assert.equal(await page.locator("a:visible").count(), 1);
+  await page.getByRole("button", { name: "Remove Tags filter: Rain" }).click();
+  await page.getByText("Clear filters").click();
+  await page.getByText("Exclude kink", { exact: true }).click();
+  await page.getByRole("button", { name: "Silk", exact: true }).click();
   assert.equal(await page.locator("a:visible").innerText(), "Legacy");
 });
