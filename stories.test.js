@@ -354,7 +354,7 @@ test("private annotations, explicit selection and a separate published shelf", a
                       title: "Licht",
                       kinks: ["Silk"],
                       warnings: ["Darkness"],
-                      tags: ["Night", "Stars"],
+                      tags: ["Night", "Stars", "stars", "NIGHT"],
                       spice: 5,
                       author: "ignored",
                     })
@@ -420,12 +420,16 @@ test("private annotations, explicit selection and a separate published shelf", a
   });
   assert.match(await body.inputValue(), /lamp/);
   await click("Replace selection");
+  await p.getByLabel("Tags", { exact: true }).fill("Night");
+  await p.getByLabel("Tags", { exact: true }).press("Enter");
   await click("Suggest title and details");
   await click("Fill empty fields");
   assert.deepEqual(JSON.parse(received.messages[1].content), {
     story: await body.inputValue(),
+    vocabulary: { genre: ["Mystery"], tags: ["Night"] },
   });
   assert.match(received.messages[0].content, /German/);
+  await click("Replace Tags");
   await p.getByRole("button", { name: "Remove Stars" }).click();
   await p.getByLabel("Tags", { exact: true }).fill("Rain");
   await p.getByLabel("Tags", { exact: true }).press("Enter");

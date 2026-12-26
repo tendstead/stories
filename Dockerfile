@@ -20,7 +20,7 @@ COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY src src
 COPY public public
-COPY index.html reader.js editions.js passphrase.js vite.config.js ./
+COPY index.html vocabulary.js reader.js editions.js passphrase.js vite.config.js ./
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:26.14.0-alpine3.23
@@ -28,7 +28,7 @@ RUN apk add --no-cache python3 openssh-client && mkdir /data /published /views &
 WORKDIR /app
 COPY --from=web /work/dist dist
 COPY --from=web /work/node_modules node_modules
-COPY package.json database.js schema.sql feedback.js server.js passphrase.js access.js editions.js reader.js publish.js ai.js translations.js shelf.js actions.js ./
+COPY package.json vocabulary.js database.js schema.sql feedback.js server.js passphrase.js access.js editions.js reader.js publish.js ai.js translations.js shelf.js actions.js ./
 COPY deploy/receive.py deploy/
 ENV VIEWS_FILE=/views/counts.sqlite DATA_DIR=/data PUBLIC_DIR=/published CONTAINER=1
 USER node

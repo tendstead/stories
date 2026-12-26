@@ -1,5 +1,5 @@
 <script>
-  let { v, lang, change, busy } = $props();
+  let { known, v, lang, change, busy } = $props();
   let loading = $state(false),
     result = $state({}),
     error = $state(""),
@@ -23,7 +23,7 @@
       const r = await fetch("/details", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body: source, lang }),
+        body: JSON.stringify({ body: source, lang, known }),
       });
       if (!r.ok)
         throw Error(
@@ -61,8 +61,9 @@
     {loading ? "Generating…" : "Suggest title and details"}
   </button>
   <p>
-    Only the current {lang === "de" ? "German" : "English"} story text goes to local
-    AI. Review suggestions before applying.
+    The current {lang === "de" ? "German" : "English"} story text goes to local AI,
+    along with existing genres, tags, kinks and warnings in this language. Review
+    suggestions before applying.
   </p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if Object.keys(result).length}

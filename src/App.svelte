@@ -1,6 +1,7 @@
 <script>
   import { toggleFormat } from "./format.js";
   import Chips from "./Chips.svelte";
+  import { vocabulary } from "../vocabulary.js";
   import Suggestions from "./Suggestions.svelte";
   import LibraryIcon from "./LibraryIcon.svelte";
   import EditionsIcon from "./EditionsIcon.svelte";
@@ -601,7 +602,8 @@
           <details class="metadata">
             <summary>Story details · tags, kinks, warnings and ratings</summary>
             {#key story.id + lang}
-              <Suggestions {v} {lang} {change} {busy} />
+              {@const known = vocabulary(stories, lang, v.meta)}
+              <Suggestions {known} {v} {lang} {change} {busy} />
               <div class="grid">
                 {#each ["author", "summary"] as key}
                   <label>
@@ -620,9 +622,7 @@
                     {busy}
                     {change}
                     bind:value={v.meta[key]}
-                    options={stories.flatMap((s) =>
-                      (s.versions[lang].meta?.[key] ?? "").split(","),
-                    )}
+                    options={known[key]}
                   />
                 {/each}
                 {#each ["spice", "kink"] as key}
