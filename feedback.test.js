@@ -56,7 +56,18 @@ test("sync batches published IDs only and serves saved counts during a blocked t
       batches.push(ids);
       if (batches.length > 2) await waiting;
       return Object.fromEntries(
-        ids.map((id) => [id, { up: 1, down: 0, views: [], private: "secret" }]),
+        ids.map((id) => [
+          id,
+          {
+            up: 1,
+            down: 0,
+            views: [
+              { viewedAt: 1234567, count: 1, private: true },
+              { hour: 0, count: 2 },
+            ],
+            private: "secret",
+          },
+        ]),
       );
     },
   });
@@ -72,7 +83,10 @@ test("sync batches published IDs only and serves saved counts during a blocked t
   await delay(10);
   assert.equal(batches.length, 3);
   assert.deepEqual(await worker.read(ids[0]), {
-    views: [],
+    views: [
+      { viewedAt: 1234567, count: 1 },
+      { hour: 0, count: 2 },
+    ],
     up: 1,
     down: 0,
     syncedAt: 1,

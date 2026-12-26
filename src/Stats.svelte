@@ -120,16 +120,20 @@
             : "View history unavailable"
         : views.reduce((sum, row) => sum + row.count, 0) + " views"} · Editor only
     </summary>
-    <p>Story opens per hour in your local time, including reloads.</p>
+    <p>Story opens per minute in your local time, including reloads.</p>
     {#if !story.pi}<button disabled={loading} onclick={readCounts}>
         Refresh counts
       </button>{/if}
     {#if views?.length}<div>
         <table>
-          <thead><tr><th>Hour starting</th><th>Views</th></tr></thead>
+          <thead><tr><th>Opened</th><th>Views</th></tr></thead>
           <tbody>
             {#each views as row}<tr>
-                <td>{date(row.hour)}</td><td>{row.count}</td>
+                <td>
+                  {row.viewedAt == null
+                    ? "Hour starting " + date(row.hour)
+                    : date(row.viewedAt)}
+                </td><td>{row.count}</td>
               </tr>{/each}
           </tbody>
         </table>

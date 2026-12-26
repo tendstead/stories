@@ -100,11 +100,30 @@ export function app(file, publisher = null, config = {}, ai = {}) {
                 readOnly: true,
                 timeout: 1000,
               });
-              views = counts
-                .prepare(
-                  "SELECT hour,count FROM views WHERE story=? ORDER BY hour DESC",
-                )
-                .all(id);
+              views = [];
+              for (const [table, column, field] of [
+                ["views", "hour", "hour"],
+                ["view_events", "viewed_at", "viewedAt"],
+              ]) {
+                if (
+                  counts
+                    .prepare(
+                      "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    )
+                    .get(table)
+                ) {
+                  views.push(
+                    ...counts
+                      .prepare(
+                        `SELECT ${column} AS ${field},count FROM ${table} WHERE story=?`,
+                      )
+                      .all(id),
+                  );
+                }
+              }
+              views.sort(
+                (a, b) => (b.viewedAt ?? b.hour) - (a.viewedAt ?? a.hour),
+              );
             } catch {
               views = null;
             } finally {

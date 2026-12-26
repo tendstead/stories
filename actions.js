@@ -49,13 +49,75 @@ else {
   update();
 }
 
+function addWarnings(link, warnings, index) {
+  const tags = String(warnings ?? "")
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  if (!tags.length) return;
+  const entry = document.createElement("div");
+  entry.style.cssText = "position:relative;margin:16px 0";
+  link.replaceWith(entry);
+  entry.append(link);
+  link.style.margin = "0";
+  link.style.paddingRight = "56px";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.setAttribute(
+    "aria-label",
+    "Content warnings for " + link.querySelector("strong").textContent,
+  );
+  toggle.style.cssText =
+    "position:absolute;right:6px;top:6px;width:44px;height:44px;background:transparent;color:#ffbf65;border:0;cursor:pointer;display:grid;place-items:center";
+  toggle.innerHTML =
+    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 21h20L12 3ZM12 9v5M12 17v.2"/></svg>';
+  const details = document.createElement("div");
+  details.id = "warnings-" + index;
+  details.style.cssText =
+    "position:relative;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;color:#ffcb86;font: .9rem/1.5 system-ui";
+  for (const tag of tags) {
+    const chip = document.createElement("span");
+    chip.style.cssText =
+      "background:#30261c;border:1px solid #735432;border-radius:12px;padding:3px 10px;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box";
+    chip.textContent = tag;
+    details.append(chip);
+  }
+  toggle.setAttribute("aria-controls", details.id);
+  entry.append(toggle, details);
+  function show(open) {
+    details.style.display = open ? "flex" : "none";
+    toggle.setAttribute("aria-expanded", String(open));
+  }
+  show(false);
+  let pinned = false;
+  toggle.onpointerenter = (e) => {
+    if (e.pointerType === "mouse") show(true);
+  };
+  entry.onpointerleave = () => {
+    if (!pinned) show(false);
+  };
+  toggle.onclick = () => {
+    pinned = !pinned;
+    show(pinned);
+  };
+  function close() {
+    pinned = false;
+    show(false);
+  }
+  toggle.onkeydown = (e) => {
+    if (e.key === "Escape") close();
+  };
+  toggle.onblur = close;
+  return entry;
+}
+
 // Shared by the static Pi index and the standalone shelf.
 function catalog() {
   const panel = document.getElementById("filters");
   const search = document.querySelector('input[type="search"]');
   const cards = Array.from(
     document.querySelectorAll("a[data-story]"),
-    (link) => {
+    (link, index) => {
       let meta = {};
       try {
         meta =
@@ -81,8 +143,8 @@ function catalog() {
       );
       add("Tags · ", meta.tags);
       add("Kinks · ", meta.kinks);
-      add("Content warnings · ", meta.warnings);
-      return { link, meta };
+      const entry = addWarnings(link, meta.warnings, index) ?? link;
+      return { link, entry, meta };
     },
   );
   if (!cards.length) return;
@@ -97,8 +159,8 @@ function catalog() {
   status.role = "status";
   function apply() {
     let count = 0;
-    for (const { link, meta } of cards) {
-      link.hidden =
+    for (const { link, entry, meta } of cards) {
+      entry.hidden =
         !link.textContent
           .toLowerCase()
           .includes(search.value.trim().toLowerCase()) ||
@@ -106,7 +168,7 @@ function catalog() {
           ({ select, key, exclude }) =>
             select.value && list(meta, key).includes(select.value) === exclude,
         );
-      if (!link.hidden) count++;
+      if (!entry.hidden) count++;
     }
     status.textContent = count ? "" : "No matches";
   }

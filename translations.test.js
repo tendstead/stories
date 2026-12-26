@@ -18,7 +18,7 @@ async function start(t, service) {
   });
   return "http://127.0.0.1:" + service.address().port;
 }
-test("offline publication, durable retry, consent, cache, manual translations and private hourly counts", async (t) => {
+test("offline publication, durable retry, consent, cache, manual translations and private view timestamps", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "translate-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = join(dir, "library.sqlite"),
@@ -115,6 +115,22 @@ test("offline publication, durable retry, consent, cache, manual translations an
   t.after(() => browser.close());
   const p = await browser.newPage();
   p.setDefaultTimeout(3500);
+  await p.goto(reader);
+  await p.locator(".ts-sidebar .ts-brand").waitFor();
+  await p.setViewportSize({ width: 390, height: 820 });
+  const mobileBar = p.locator(".ts-mobile-bar");
+  await mobileBar
+    .getByRole("link", { name: "Stories" })
+    .locator("svg")
+    .waitFor();
+  assert.equal(await mobileBar.locator(".ts-menu-trigger").isVisible(), false);
+  assert.equal(
+    await mobileBar
+      .locator(".ts-nav-label")
+      .evaluate((el) => getComputedStyle(el).clipPath),
+    "inset(50%)",
+  );
+  await p.setViewportSize({ width: 1280, height: 820 });
   await p.goto(link);
   assert.equal(await p.locator("article:visible").getAttribute("lang"), "de");
   await p.getByText("EN · AI").click();
@@ -140,7 +156,8 @@ test("offline publication, durable retry, consent, cache, manual translations an
     counts.reduce((n, r) => n + r.count, 0),
     2,
   );
-  assert.deepEqual(Object.keys(counts[0]), ["hour", "count"]);
+  assert.ok(counts.every((row) => row.viewedAt % 60000 === 0));
+  assert.deepEqual(Object.keys(counts[0]), ["viewedAt", "count"]);
   await p.goto(editor);
   await p
     .getByText("Editions", { exact: true })
@@ -149,7 +166,25 @@ test("offline publication, durable retry, consent, cache, manual translations an
     .click();
   await p.getByText("Garten", { exact: true }).first().click();
   await p.getByText("2 views · Editor only").click();
-  await p.getByText("Hour starting").waitFor();
+  for (const width of [1280, 390]) {
+    await p.setViewportSize({ width, height: 820 });
+    await p
+      .getByText(
+        new Date(counts[0].viewedAt).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+        { exact: true },
+      )
+      .first()
+      .waitFor();
+    assert.ok(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  }
+  await p.setViewportSize({ width: 1280, height: 820 });
   await p.getByText(/AI EN · Ready/).waitFor();
   await post("/publish", await current());
   await wait((j) => j?.state === "ready");

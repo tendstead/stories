@@ -45,13 +45,19 @@ def catalog(root):
     body = "".join(link for _, link in sorted(links, reverse=True))
     start = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tendstead Stories</title><style>
+<title>Stories · tendstead</title><style>
 body{background:#111314;color:#eee;font:18px system-ui;max-width:740px;margin:9vh auto;padding:20px}
-h1,a{color:#ffab32;font-family:Georgia,serif}
+header{display:flex;align-items:center;gap:12px;margin-bottom:24px}h1{margin:0;font-size:1.5rem}small{font-size:.8rem}h1,a{color:#ffab32;font-family:Georgia,serif}
 a{display:block;padding:20px;margin:14px 0;border:1px solid #554535;border-radius:16px;
 background:#181a1b;overflow-wrap:anywhere;font-size:1.35rem;text-decoration:none}
 a:hover,a:focus{border-color:#ffab32}a[hidden]{display:none} input{font:inherit;background:#181a1b;color:inherit;padding:12px;border:1px solid #554535;border-radius:12px;width:100%;box-sizing:border-box}</style>
-<h1>Reading room</h1><input type="search" aria-label="Find a story" placeholder="Find a story…"><div id="filters"></div><script src="/actions.js" defer></script>"""
+<header><svg width="40" height="40" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <rect width="40" height="40" rx="11" fill="#6045a2"/>
+  <path fill="#d9cbff" d="M5 11q8-2 14 2v18q-6-4-14-2z"/>
+  <path fill="#fffaf0" d="M35 11q-8-2-14 2v18q6-4 14-2z"/>
+  <path fill="#ffb448" d="M26 9h5v12l-2.5-2-2.5 2z"/>
+</svg>
+<div><h1>Stories</h1><small>tendstead</small></div></header><input type="search" aria-label="Find a story" placeholder="Find a story…"><div id="filters"></div><script src="/actions.js" defer></script>"""
     replace(root / "index.html", (start + (body or "No published stories yet.") + "</html>").encode())
 
 
@@ -59,6 +65,10 @@ def feedback(slug):
     with sqlite3.connect("file:/var/lib/stories-feedback/counts.sqlite?mode=ro", uri=True) as db:
         rows = db.execute("SELECT hour,count FROM views WHERE story=? ORDER BY hour DESC", (slug,))
         views = [{"hour": hour, "count": count} for hour, count in rows]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='view_events'").fetchone():
+            events = db.execute("SELECT viewed_at,count FROM view_events WHERE story=?", (slug,))
+            views.extend({"viewedAt": stamp, "count": n} for stamp, n in events)
+            views.sort(key=lambda row: row.get("viewedAt", row.get("hour")), reverse=True)
         up, down = db.execute("SELECT count(*) FILTER(WHERE score=1), "
                               "count(*) FILTER(WHERE score=-1) FROM votes WHERE story=?", (slug,)).fetchone()
         return json.dumps(dict(views=views, up=up, down=down))
