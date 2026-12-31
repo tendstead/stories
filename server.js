@@ -1,3 +1,4 @@
+import { monitor } from "./metrics.js";
 import { feedbackSync } from "./feedback.js";
 import { localDatabase, postgresDatabase } from "./database.js";
 import { validPhrase } from "./passphrase.js";
@@ -432,7 +433,7 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     !["postgres", "sqlite"].includes(process.env.STORIES_DB)
   )
     throw Error("Invalid STORIES_DB");
-  app(
+  const editor = app(
     process.env.STORIES_DB === "postgres"
       ? await postgresDatabase(process.env)
       : resolve(dir, "library.sqlite"),
@@ -442,7 +443,9 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
       views: process.env.VIEWS_FILE || resolve(dir, "counts.sqlite"),
     },
     process.env,
-  ).listen(
+  );
+  monitor(editor, process.env.TENDSTEAD_METRICS_ADDR);
+  editor.listen(
     Number(process.env.PORT || 4179),
     process.env.CONTAINER ? "0.0.0.0" : "127.0.0.1",
   );

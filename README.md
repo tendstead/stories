@@ -105,3 +105,11 @@ The service reads the existing reader SHA-512 crypt entry in /var/lib/stories-au
 Run `go test ./...` under deploy/login. From the project root run `BROWSER_CHECK=deploy/login-browser.mjs bash deploy/test-reader.sh` with nginx, OpenSSL, curl and Playwright Chromium installed. The test uses an isolated localhost TLS listener and synthetic credentials.
 
 Track issues in [Tendstead Roadmap](https://github.com/tendstead/roadmap/issues) with the `stories` label. Run `make check-local` for local checks and `make app-check` for container and PostgreSQL checks.
+
+### Optional editor metrics
+
+Set TENDSTEAD_METRICS_ADDR to a private or loopback IPv4 address and port
+to enable a separate Prometheus /metrics listener. Leave unset to disable.
+Restrict this unauthenticated endpoint to the monitoring collector. Keep it
+out of the public proxy. Request labels group routes into API and site
+traffic without exposing story paths or query strings.
